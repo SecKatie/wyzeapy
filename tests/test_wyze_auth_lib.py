@@ -392,6 +392,35 @@ class TestWyzeAuthLib(unittest.IsolatedAsyncioTestCase):
         await auth_lib.refresh_if_should()
         self.assertEqual(auth_lib.token.access_token, "newer_access")
 
+    @patch("wyzeapy.wyze_auth_lib.ClientSession")
+    async def test_late_rejection_does_not_poison_a_newer_token(self, mock_session):
+        auth_lib = WyzeAuthLib(
+            token=Token("old_access", "dead_refresh", refresh_time=time.time() - 100)
+        )
+
+        async def overlapping_refresh_wins_first():
+            # Another refresh (e.g. BaseService._monitoring_profile_state_status,
+            # which does not take refresh_lock) succeeds while this request is in
+            # flight, then this request's 2002 arrives.
+            auth_lib.token.access_token = "valid_access"
+            auth_lib.token.refresh_token = "valid_refresh"
+            return {"code": "2002", "msg": "refresh token is error"}
+
+        mock_response = AsyncMock()
+        mock_response.json.side_effect = overlapping_refresh_wins_first
+        mock_session.return_value.__aenter__.return_value.post.return_value = (
+            mock_response
+        )
+
+        with self.assertRaises(RefreshTokenError):
+            await auth_lib.refresh()
+
+        # The valid token from the overlapping refresh must still be usable.
+        auth_lib.refresh = AsyncMock()
+        auth_lib.token.expired = True
+        await auth_lib.refresh_if_should()
+        auth_lib.refresh.assert_awaited_once()
+
     def test_sanitize(self):
         auth_lib = WyzeAuthLib()
         data = {

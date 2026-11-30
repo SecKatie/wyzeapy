@@ -414,7 +414,9 @@ class WyzeAuthLib:
             )
         response_json = await response.json()
         if str(response_json.get("code")) == ResponseCodes.REFRESH_TOKEN_ERROR.value:
-            self._rejected_refresh_token = self.token.refresh_token
+            # Record the token this request sent, not self.token: an overlapping
+            # refresh may already have replaced it with a valid one.
+            self._rejected_refresh_token = payload["refresh_token"]
             raise RefreshTokenError(
                 ResponseCodes.REFRESH_TOKEN_ERROR.value, response_json.get("msg")
             )

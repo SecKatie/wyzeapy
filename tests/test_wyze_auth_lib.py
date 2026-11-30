@@ -8,6 +8,7 @@ from wyzeapy.wyze_auth_lib import (
     Token,
     TwoFactorAuthenticationEnabled,
     AccessTokenError,
+    RefreshTokenError,
     UnknownApiError,
     get_ssl_context,
     async_get_ssl_context,
@@ -322,6 +323,74 @@ class TestWyzeAuthLib(unittest.IsolatedAsyncioTestCase):
 
         await auth_lib.refresh_if_should()
         auth_lib.refresh.assert_not_awaited()
+
+    def _mock_refresh_response(self, mock_session, body):
+        mock_response = AsyncMock()
+        mock_response.json.return_value = body
+        post = mock_session.return_value.__aenter__.return_value.post
+        post.return_value = mock_response
+        return post
+
+    @patch("wyzeapy.wyze_auth_lib.ClientSession")
+    async def test_refresh_token_rejected_raises_refresh_token_error(
+        self, mock_session
+    ):
+        self._mock_refresh_response(
+            mock_session, {"code": "2002", "msg": "refresh token is error"}
+        )
+        auth_lib = WyzeAuthLib(
+            token=Token("old_access", "dead_refresh", refresh_time=time.time() - 100)
+        )
+
+        with self.assertRaises(RefreshTokenError) as ctx:
+            await auth_lib.refresh()
+        # Existing callers that start a re-login on AccessTokenError still do.
+        self.assertIsInstance(ctx.exception, AccessTokenError)
+
+    @patch("wyzeapy.wyze_auth_lib.ClientSession")
+    async def test_rejected_refresh_token_is_not_retried(self, mock_session):
+        post = self._mock_refresh_response(
+            mock_session, {"code": "2002", "msg": "refresh token is error"}
+        )
+        auth_lib = WyzeAuthLib(
+            token=Token("old_access", "dead_refresh", refresh_time=time.time() - 100)
+        )
+
+        with self.assertRaises(RefreshTokenError):
+            await auth_lib.refresh_if_should()
+        # Every device poll calls refresh_if_should; none of them may reach Wyze.
+        for _ in range(5):
+            with self.assertRaises(RefreshTokenError):
+                await auth_lib.refresh_if_should()
+        with self.assertRaises(RefreshTokenError):
+            await auth_lib.refresh()
+        self.assertEqual(post.call_count, 1)
+
+    @patch("wyzeapy.wyze_auth_lib.ClientSession")
+    async def test_new_login_clears_rejected_refresh_token(self, mock_session):
+        self._mock_refresh_response(
+            mock_session, {"code": "2002", "msg": "refresh token is error"}
+        )
+        auth_lib = WyzeAuthLib(
+            token=Token("old_access", "dead_refresh", refresh_time=time.time() - 100)
+        )
+        with self.assertRaises(RefreshTokenError):
+            await auth_lib.refresh()
+
+        # A fresh login hands us a new token; refreshing works again.
+        auth_lib.token = Token(
+            "new_access", "new_refresh", refresh_time=time.time() - 100
+        )
+        auth_lib.token_callback = AsyncMock()
+        self._mock_refresh_response(
+            mock_session,
+            {
+                "code": "1",
+                "data": {"access_token": "newer_access", "refresh_token": "newer"},
+            },
+        )
+        await auth_lib.refresh_if_should()
+        self.assertEqual(auth_lib.token.access_token, "newer_access")
 
     def test_sanitize(self):
         auth_lib = WyzeAuthLib()

@@ -30,7 +30,9 @@ from .exceptions import (
     UnknownApiError,
     TwoFactorAuthenticationEnabled,
     AccessTokenError,
+    RefreshTokenError,
 )
+from .types import ResponseCodes
 from .utils import create_password, check_for_errors_standard
 
 _LOGGER = logging.getLogger(__name__)
@@ -172,6 +174,10 @@ class WyzeAuthLib:
         self.two_factor_type = None
         self.refresh_lock = asyncio.Lock()
         self.token_callback = token_callback
+        # The refresh token Wyze last rejected with code 2002. While the current
+        # token still carries it, refreshing again cannot work, so we fail fast
+        # instead of calling Wyze. A new login replaces the token and clears this.
+        self._rejected_refresh_token: Optional[str] = None
 
     @classmethod
     async def create(
@@ -350,20 +356,42 @@ class WyzeAuthLib:
         return time.time() >= self.token.refresh_time
 
     async def refresh_if_should(self):
-        """Refresh the token proactively if expired or past refresh_time."""
+        """Refresh the token proactively if expired or past refresh_time.
+
+        Raises:
+            RefreshTokenError: Without calling Wyze, if Wyze already rejected
+                the current refresh token. Every device poll goes through here,
+                so retrying a dead token would hit Wyze every few seconds until
+                it rate-limits the caller's IP (HTTP 429 on login too).
+        """
+        self._raise_if_refresh_token_rejected()
         if self.should_refresh or self.token.expired:
             async with self.refresh_lock:
                 if self.should_refresh or self.token.expired:
                     _LOGGER.debug("Should refresh. Refreshing...")
                     await self.refresh()
 
+    def _raise_if_refresh_token_rejected(self) -> None:
+        if (
+            self._rejected_refresh_token is not None
+            and self.token is not None
+            and self.token.refresh_token == self._rejected_refresh_token
+        ):
+            raise RefreshTokenError(
+                ResponseCodes.REFRESH_TOKEN_ERROR.value,
+                "Wyze rejected the refresh token; log in again",
+            )
+
     async def refresh(self) -> None:
         """Exchange the refresh token for a new access token and update internal Token.
 
         Raises:
+            RefreshTokenError: If Wyze rejects the refresh token (code 2002), or
+                already rejected it earlier; log in again to recover.
             AccessTokenError: If refresh fails due to invalid refresh token.
             UnknownApiError: For other errors during refresh.
         """
+        self._raise_if_refresh_token_rejected()
         payload = {
             "phone_id": PHONE_ID,
             "app_name": APP_NAME,
@@ -385,6 +413,11 @@ class WyzeAuthLib:
                 json=payload,
             )
         response_json = await response.json()
+        if str(response_json.get("code")) == ResponseCodes.REFRESH_TOKEN_ERROR.value:
+            self._rejected_refresh_token = self.token.refresh_token
+            raise RefreshTokenError(
+                ResponseCodes.REFRESH_TOKEN_ERROR.value, response_json.get("msg")
+            )
         check_for_errors_standard(self, response_json)
 
         self.token.access_token = response_json["data"]["access_token"]

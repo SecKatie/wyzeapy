@@ -24,6 +24,15 @@ class AccessTokenError(Exception):
     """Raised when the access token is invalid or has expired."""
 
 
+class RefreshTokenError(AccessTokenError):
+    """Raised when Wyze rejects the refresh token (code 2002).
+
+    Refreshing again cannot succeed; the caller has to log in again with the
+    account's credentials. Subclasses AccessTokenError so existing handlers
+    that start a re-login on AccessTokenError keep working.
+    """
+
+
 class LoginError(Exception):
     """Raised during authentication or login failures."""
 

@@ -10,10 +10,14 @@ class TestSwitchService(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.mock_auth_lib = MagicMock(spec=WyzeAuthLib)
         self.switch_service = SwitchService(auth_lib=self.mock_auth_lib)
-        self.switch_service._get_property_list = AsyncMock()
-        self.switch_service.get_updated_params = AsyncMock()
-        self.switch_service.get_object_list = AsyncMock()
-        self.switch_service._set_property = AsyncMock()
+        self.mock_get_property_list = AsyncMock()
+        self.switch_service._get_property_list = self.mock_get_property_list
+        self.mock_get_updated_params = AsyncMock()
+        self.switch_service.get_updated_params = self.mock_get_updated_params
+        self.mock_get_object_list = AsyncMock()
+        self.switch_service.get_object_list = self.mock_get_object_list
+        self.mock_set_property = AsyncMock()
+        self.switch_service._set_property = self.mock_set_property
 
         # Create test switch
         self.test_switch = Switch(
@@ -29,7 +33,7 @@ class TestSwitchService(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_update_switch_on(self):
-        self.switch_service._get_property_list.return_value = [
+        self.mock_get_property_list.return_value = [
             (PropertyIDs.ON, "1"),
             (PropertyIDs.AVAILABLE, "1"),
         ]
@@ -40,7 +44,7 @@ class TestSwitchService(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(updated_switch.available)
 
     async def test_update_switch_off(self):
-        self.switch_service._get_property_list.return_value = [
+        self.mock_get_property_list.return_value = [
             (PropertyIDs.ON, "0"),
             (PropertyIDs.AVAILABLE, "1"),
         ]
@@ -67,7 +71,7 @@ class TestSwitchService(unittest.IsolatedAsyncioTestCase):
             "mac": "OUTPLUG456",
         }
 
-        self.switch_service.get_object_list.return_value = [
+        self.mock_get_object_list.return_value = [
             mock_plug,
             mock_outdoor_plug,
         ]
@@ -77,17 +81,17 @@ class TestSwitchService(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(switches), 2)
         self.assertIsInstance(switches[0], Switch)
         self.assertIsInstance(switches[1], Switch)
-        self.switch_service.get_object_list.assert_awaited_once()
+        self.mock_get_object_list.assert_awaited_once()
 
     async def test_turn_on(self):
         await self.switch_service.turn_on(self.test_switch)
-        self.switch_service._set_property.assert_awaited_with(
+        self.mock_set_property.assert_awaited_with(
             self.test_switch, PropertyIDs.ON.value, "1"
         )
 
     async def test_turn_off(self):
         await self.switch_service.turn_off(self.test_switch)
-        self.switch_service._set_property.assert_awaited_with(
+        self.mock_set_property.assert_awaited_with(
             self.test_switch, PropertyIDs.ON.value, "0"
         )
 
@@ -96,7 +100,8 @@ class TestSwitchUsageService(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.mock_auth_lib = MagicMock(spec=WyzeAuthLib)
         self.usage_service = SwitchUsageService(auth_lib=self.mock_auth_lib)
-        self.usage_service._get_plug_history = AsyncMock()
+        self.mock_get_plug_history = AsyncMock()
+        self.usage_service._get_plug_history = self.mock_get_plug_history
 
         # Create test switch
         self.test_switch = Switch(
@@ -119,7 +124,7 @@ class TestSwitchUsageService(unittest.IsolatedAsyncioTestCase):
                 {"power": 20, "timestamp": 1234567891},
             ],
         }
-        self.usage_service._get_plug_history.return_value = mock_usage_data
+        self.mock_get_plug_history.return_value = mock_usage_data
 
         # Calculate expected timestamps
         now = datetime.now()
@@ -133,7 +138,7 @@ class TestSwitchUsageService(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(updated_switch.usage_history, mock_usage_data)
         # Allow for a small tolerance in timestamp comparison
-        actual_calls = self.usage_service._get_plug_history.call_args_list
+        actual_calls = self.mock_get_plug_history.call_args_list
         self.assertEqual(len(actual_calls), 1)
         args, kwargs = actual_calls[0]
         self.assertEqual(args[0], self.test_switch)

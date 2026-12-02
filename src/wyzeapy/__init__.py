@@ -7,7 +7,7 @@ import logging
 from inspect import iscoroutinefunction
 from typing import List, Optional, Set, Callable
 
-from .exceptions import TwoFactorAuthenticationEnabled
+from .exceptions import AccessTokenError, TwoFactorAuthenticationEnabled
 from .services.air_purifier_service import AirPurifierService
 from .services.base_service import BaseService
 from .services.bulb_service import BulbService
@@ -62,6 +62,12 @@ class Wyzeapy:
         self._api_key = None
         self._service: Optional[BaseService] = None
         self._token_callbacks: List[Callable] = []
+
+    def _require_service(self) -> BaseService:
+        """Return the base service, raising if `login()` has not completed."""
+        if self._service is None:
+            raise AccessTokenError("Not logged in; call login() first")
+        return self._service
 
     @classmethod
     async def create(cls):
@@ -137,7 +143,10 @@ class Wyzeapy:
 
         await self._auth_lib.get_token_with_2fa(verification_code)
         self._service = BaseService(self._auth_lib)
-        return self._auth_lib.token
+        token = self._auth_lib.token
+        if token is None:
+            raise AccessTokenError("No access token available; authenticate first")
+        return token
 
     async def execute_token_callbacks(self, token: Token):
         """
@@ -205,7 +214,7 @@ class Wyzeapy:
         ```
         """
 
-        devices = await self._service.get_object_list()
+        devices = await self._require_service().get_object_list()
         device_ids = set()
         for device in devices:
             device_ids.add(device.mac)
@@ -224,7 +233,7 @@ class Wyzeapy:
         * `bool`: True if notifications are enabled, False otherwise
         """
 
-        response_json = await self._service.get_user_profile()
+        response_json = await self._require_service().get_user_profile()
         return response_json["data"]["notification"]
 
     async def enable_notifications(self):
@@ -240,7 +249,7 @@ class Wyzeapy:
         ```
         """
 
-        await self._service.set_push_info(True)
+        await self._require_service().set_push_info(True)
 
     async def disable_notifications(self):
         """Disables push notifications for the Wyze account.
@@ -255,7 +264,7 @@ class Wyzeapy:
         ```
         """
 
-        await self._service.set_push_info(False)
+        await self._require_service().set_push_info(False)
 
     @classmethod
     async def valid_login(

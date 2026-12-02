@@ -44,6 +44,8 @@ class Camera(Device):
         self.siren: bool = False
         self.floodlight: bool = False
         self.garage: bool = False
+        self.motion: bool = False
+        self.notify: bool = False
 
 
 class CameraService(BaseService):

@@ -11,12 +11,15 @@ urllib.parse.quote_plus = MagicMock(return_value="mocked_quoted_string")
 
 class TestLockService(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        mock_auth_lib = AsyncMock()
-        mock_auth_lib.refresh_if_should = AsyncMock()
-        self.lock_service = LockService(auth_lib=mock_auth_lib)
-        self.lock_service._get_lock_info = AsyncMock()
-        self.lock_service._lock_control = AsyncMock()
-        self.lock_service._auth_lib.get.return_value = {
+        self.mock_auth_lib = AsyncMock()
+        self.mock_auth_lib.refresh_if_should = AsyncMock()
+        self.mock_auth_lib.require_token = MagicMock()
+        self.lock_service = LockService(auth_lib=self.mock_auth_lib)
+        self.mock_get_lock_info = AsyncMock()
+        self.lock_service._get_lock_info = self.mock_get_lock_info
+        self.mock_lock_control = AsyncMock()
+        self.lock_service._lock_control = self.mock_lock_control
+        self.mock_auth_lib.get.return_value = {
             "ErrNo": 0,
             "token": {"id": "mock_id", "token": "0123456789abcdef0123456789abcdef"},
         }
@@ -34,7 +37,7 @@ class TestLockService(unittest.IsolatedAsyncioTestCase):
             }
         )
         mock_lock.product_model = "YD_BT1"
-        self.lock_service._get_lock_info.return_value = {
+        self.mock_get_lock_info.return_value = {
             "device": {
                 "onoff_line": 1,
                 "door_open_status": 0,
@@ -51,7 +54,7 @@ class TestLockService(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(updated_lock.unlocked)
         self.assertFalse(updated_lock.unlocking)
         self.assertFalse(updated_lock.locking)
-        self.lock_service._get_lock_info.assert_awaited_once_with(mock_lock)
+        self.mock_get_lock_info.assert_awaited_once_with(mock_lock)
 
     async def test_update_lock_offline(self):
         mock_lock = Lock(
@@ -66,7 +69,7 @@ class TestLockService(unittest.IsolatedAsyncioTestCase):
             }
         )
         mock_lock.product_model = "YD_BT1"
-        self.lock_service._get_lock_info.return_value = {
+        self.mock_get_lock_info.return_value = {
             "device": {
                 "onoff_line": 0,
                 "door_open_status": 1,
@@ -83,38 +86,37 @@ class TestLockService(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(updated_lock.unlocked)
         self.assertFalse(updated_lock.unlocking)
         self.assertFalse(updated_lock.locking)
-        self.lock_service._get_lock_info.assert_awaited_once_with(mock_lock)
+        self.mock_get_lock_info.assert_awaited_once_with(mock_lock)
 
     async def test_get_locks(self):
         mock_device = AsyncMock()
         mock_device.type = DeviceTypes.LOCK
         mock_device.raw_dict = {"device_type": "Lock"}
 
-        self.lock_service.get_object_list = AsyncMock(return_value=[mock_device])
+        mock_get_object_list = AsyncMock(return_value=[mock_device])
+        self.lock_service.get_object_list = mock_get_object_list
 
         locks = await self.lock_service.get_locks()
 
         self.assertEqual(len(locks), 1)
         self.assertIsInstance(locks[0], Lock)
-        self.lock_service.get_object_list.assert_awaited_once()
+        mock_get_object_list.assert_awaited_once()
 
     async def test_lock(self):
         mock_lock = Lock({"device_type": "Lock", "raw_dict": {}})
 
         await self.lock_service.lock(mock_lock)
-        self.lock_service._lock_control.assert_awaited_with(mock_lock, "remoteLock")
+        self.mock_lock_control.assert_awaited_with(mock_lock, "remoteLock")
 
     async def test_unlock(self):
         mock_lock = Lock({"device_type": "Lock", "raw_dict": {}})
 
         await self.lock_service.unlock(mock_lock)
-        self.lock_service._lock_control.assert_awaited_with(mock_lock, "remoteUnlock")
+        self.mock_lock_control.assert_awaited_with(mock_lock, "remoteUnlock")
 
     async def test_lock_control_error_handling(self):
         mock_lock = Lock({"device_type": "Lock", "raw_dict": {}})
-        self.lock_service._lock_control.side_effect = UnknownApiError(
-            "Failed to lock/unlock"
-        )
+        self.mock_lock_control.side_effect = UnknownApiError("Failed to lock/unlock")
 
         with self.assertRaises(UnknownApiError):
             await self.lock_service.lock(mock_lock)

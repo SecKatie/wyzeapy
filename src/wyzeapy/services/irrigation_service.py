@@ -378,7 +378,7 @@ class IrrigationService(BaseService):
         """Get normalized sprinkler controller configuration."""
         return _parse_controller_info(await self.get_device_info(device))
 
-    async def get_zone_by_device(self, device: Device) -> List[Dict[Any, Any]]:
+    async def get_zone_by_device(self, device: Device) -> Dict[Any, Any]:
         """Get zones for a device."""
         url = "https://wyze-lockwood-service.wyzecam.com/plugin/irrigation/zone"
         return await self._get_zone_by_device(url, device)

@@ -294,19 +294,11 @@ class WyzeAuthLib:
             "User-Agent": "wyzeapy",
         }
 
-        try:
-            response_json = await self.post(
-                "https://auth-prod.api.wyze.com/api/user/login",
-                headers=headers,
-                json=login_payload,
-            )
-        except ContentTypeError as err:
-            # Wyze answers a rate-limited login with an empty, non-JSON 429.
-            if err.status == 429:
-                raise RateLimitError(
-                    "Wyze is rate limiting logins from this address; try again later"
-                ) from err
-            raise
+        response_json = await self._post_login(
+            "https://auth-prod.api.wyze.com/api/user/login",
+            headers=headers,
+            json=login_payload,
+        )
 
         if response_json.get("errorCode") is not None:
             _LOGGER.error(f"Unable to login with response from Wyze: {response_json}")
@@ -332,7 +324,7 @@ class WyzeAuthLib:
                     "sessionId": response_json.get("sms_session_id"),
                     "userId": response_json["user_id"],
                 }
-                response_json = await self.post(
+                response_json = await self._post_login(
                     "https://auth-prod.api.wyze.com/user/login/sendSmsCode",
                     headers=headers,
                     data=params,
@@ -346,6 +338,22 @@ class WyzeAuthLib:
         if self.token_callback is not None:
             await self.token_callback(token)
         return token
+
+    async def _post_login(self, url, json=None, headers=None, data=None):
+        """POST to a login endpoint, raising RateLimitError for HTTP 429.
+
+        Raises:
+            RateLimitError: When Wyze is rate limiting logins (HTTP 429).
+        """
+        try:
+            return await self.post(url, json=json, headers=headers, data=data)
+        except ContentTypeError as err:
+            # Wyze answers a rate-limited login with an empty, non-JSON 429.
+            if err.status == 429:
+                raise RateLimitError(
+                    "Wyze is rate limiting logins from this address; try again later"
+                ) from err
+            raise
 
     async def get_token_with_2fa(self, verification_code) -> Token:
         """Complete login flow using two-factor authentication code.
@@ -380,7 +388,7 @@ class WyzeAuthLib:
                 "verification_code": verification_code,
             }
 
-        response_json = await self.post(
+        response_json = await self._post_login(
             "https://auth-prod.api.wyze.com/user/login", headers=headers, json=payload
         )
 
@@ -447,12 +455,16 @@ class WyzeAuthLib:
 
         response_code = str(response_json.get("code"))
         if response_code in _REFRESH_REJECTED_CODES:
+            # A concurrent refresh may have recorded the rejection while this
+            # request was in flight; report it only once.
+            already_rejected = token.rejected
             token.rejected = True
-            _LOGGER.error(
-                "Wyze rejected the refresh token (code %s); log in again",
-                response_code,
-            )
-            await self._notify_auth_failure()
+            if not already_rejected:
+                _LOGGER.error(
+                    "Wyze rejected the refresh token (code %s); log in again",
+                    response_code,
+                )
+                await self._notify_auth_failure()
             raise RefreshTokenError(response_code, response_json.get("msg"))
         check_for_errors_standard(self, response_json)
 

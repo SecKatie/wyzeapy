@@ -11,7 +11,12 @@ from typing import Any, List, Optional, Dict, Callable, Tuple
 
 from aiohttp import ClientOSError, ContentTypeError
 
-from ..exceptions import UnknownApiError
+from ..exceptions import (
+    AccessTokenError,
+    RateLimitError,
+    RefreshTokenError,
+    UnknownApiError,
+)
 from .base_service import BaseService
 from ..types import (
     Device,
@@ -150,7 +155,17 @@ class CameraService(BaseService):
                     ).result()
                     raw_events = response["data"]["event_list"]
                     latest_events = [Event(raw_event) for raw_event in raw_events]
-                except (UnknownApiError, ClientOSError, ContentTypeError) as e:
+                except RefreshTokenError:
+                    # Logged once by the auth lib; skip until the user logs in.
+                    _LOGGER.debug("Skipping event list until the user logs in again")
+                    latest_events = []
+                except (
+                    UnknownApiError,
+                    AccessTokenError,
+                    RateLimitError,
+                    ClientOSError,
+                    ContentTypeError,
+                ) as e:
                     _LOGGER.error(f"Failed to fetch shared event list: {e}")
                     latest_events = []
 
@@ -161,9 +176,15 @@ class CameraService(BaseService):
                                 self.update(camera, latest_events), loop
                             ).result()
                         )
+                    except RefreshTokenError:
+                        _LOGGER.debug("Skipping update until the user logs in again")
                     except UnknownApiError as e:
                         _LOGGER.warning(
                             f"The update method detected an UnknownApiError: {e}"
+                        )
+                    except (AccessTokenError, RateLimitError) as e:
+                        _LOGGER.warning(
+                            f"The update method failed to authenticate: {e}"
                         )
                     except ClientOSError as e:
                         _LOGGER.error(f"A network error was detected: {e}")

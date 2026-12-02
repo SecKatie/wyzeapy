@@ -313,6 +313,34 @@ class TestWyzeAuthLib(unittest.IsolatedAsyncioTestCase):
         auth_failure_callback.assert_awaited_once_with()
 
     @patch("wyzeapy.wyze_auth_lib.ClientSession")
+    async def test_concurrent_rejection_notifies_once(self, mock_session):
+        mock_token = Token("old_access", "old_refresh", refresh_time=time.time() - 100)
+        mock_response = AsyncMock()
+        mock_response.status = 200
+        mock_response.json.return_value = {
+            "code": "2002",
+            "msg": "refresh token is error",
+        }
+
+        async def post_while_other_refresh_finishes(*args, **kwargs):
+            # Another refresh records the rejection while this one is in flight.
+            mock_token.rejected = True
+            return mock_response
+
+        mock_session.return_value.__aenter__.return_value.post.side_effect = (
+            post_while_other_refresh_finishes
+        )
+        auth_failure_callback = AsyncMock()
+        auth_lib = WyzeAuthLib(
+            token=mock_token, auth_failure_callback=auth_failure_callback
+        )
+
+        with self.assertRaises(RefreshTokenError):
+            await auth_lib.refresh()
+
+        auth_failure_callback.assert_not_awaited()
+
+    @patch("wyzeapy.wyze_auth_lib.ClientSession")
     async def test_refresh_still_raises_when_callback_fails(self, mock_session):
         self._mock_refresh_response(
             mock_session, {"code": "2002", "msg": "refresh token is error"}
@@ -423,6 +451,17 @@ class TestWyzeAuthLib(unittest.IsolatedAsyncioTestCase):
             await auth_lib.get_token_with_username_password(
                 "test_user", "test_password", "test_key_id", "test_api_key"
             )
+
+    async def test_2fa_rate_limited(self):
+        auth_lib = WyzeAuthLib(username="test_user", password="test_password")
+        auth_lib.two_factor_type = "TOTP"
+        rate_limited = aiohttp.ContentTypeError(
+            MagicMock(), (), status=429, message="Attempt to decode JSON"
+        )
+        auth_lib.post = AsyncMock(side_effect=rate_limited)
+
+        with self.assertRaises(RateLimitError):
+            await auth_lib.get_token_with_2fa("123456")
 
     async def test_login_other_content_type_error_is_unchanged(self):
         auth_lib = WyzeAuthLib()

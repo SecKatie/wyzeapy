@@ -155,6 +155,17 @@ async def test_execute_auth_failure_callbacks_sync_and_async():
 
 
 @pytest.mark.asyncio
+async def test_execute_auth_failure_callbacks_continues_after_error():
+    wyze = await Wyzeapy.create()
+    failing_callback = MagicMock(side_effect=RuntimeError("boom"))
+    next_callback = AsyncMock()
+    wyze.register_for_auth_failure_callback(failing_callback)
+    wyze.register_for_auth_failure_callback(next_callback)
+    await wyze.execute_auth_failure_callbacks()
+    next_callback.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
 async def test_login_passes_auth_failure_callback_to_auth_lib():
     wyze = await Wyzeapy.create()
     with patch("wyzeapy.WyzeAuthLib.create", new_callable=AsyncMock) as mock_create:

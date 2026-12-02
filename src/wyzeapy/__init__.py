@@ -212,11 +212,16 @@ class Wyzeapy:
         This runs once per rejected token. After it runs, every API call raises
         `RefreshTokenError` without contacting Wyze until the user logs in again.
         """
-        for callback in self._auth_failure_callbacks:
-            if iscoroutinefunction(callback):
-                await callback()
-            else:
-                callback()
+        # Run every callback even if one raises, so one bad listener cannot
+        # hide the rejection from the others.
+        for callback in list(self._auth_failure_callbacks):
+            try:
+                if iscoroutinefunction(callback):
+                    await callback()
+                else:
+                    callback()
+            except Exception:
+                _LOGGER.exception("Auth failure callback raised")
 
     def register_for_auth_failure_callback(self, callback_function):
         """

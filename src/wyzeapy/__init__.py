@@ -62,6 +62,7 @@ class Wyzeapy:
         self._api_key = None
         self._service: Optional[BaseService] = None
         self._token_callbacks: List[Callable] = []
+        self._auth_failure_callbacks: List[Callable] = []
 
     def _require_service(self) -> BaseService:
         """Return the base service, raising if `login()` has not completed."""
@@ -102,6 +103,8 @@ class Wyzeapy:
 
         **Raises:**
         * `TwoFactorAuthenticationEnabled`: When the account has 2FA enabled and requires verification
+        * `RefreshTokenError`: When a supplied token's refresh token was rejected; log in with credentials
+        * `RateLimitError`: When Wyze is rate limiting this address; try again later
         """
 
         self._email = email
@@ -111,7 +114,13 @@ class Wyzeapy:
 
         try:
             self._auth_lib = await WyzeAuthLib.create(
-                email, password, key_id, api_key, token, self.execute_token_callbacks
+                email,
+                password,
+                key_id,
+                api_key,
+                token,
+                self.execute_token_callbacks,
+                auth_failure_callback=self.execute_auth_failure_callbacks,
             )
             if token:
                 # User token supplied, refresh on startup
@@ -195,6 +204,40 @@ class Wyzeapy:
         * `callback_function`: The callback function to remove from the notification list
         """
         self._token_callbacks.remove(callback_function)
+
+    async def execute_auth_failure_callbacks(self):
+        """
+        Notifies all registered callbacks that Wyze rejected the refresh token.
+
+        This runs once per rejected token. After it runs, every API call raises
+        `RefreshTokenError` without contacting Wyze until the user logs in again.
+        """
+        for callback in self._auth_failure_callbacks:
+            if iscoroutinefunction(callback):
+                await callback()
+            else:
+                callback()
+
+    def register_for_auth_failure_callback(self, callback_function):
+        """
+        Registers a callback function to be called when Wyze rejects the refresh token.
+
+        Use this to prompt the user to log in again. Background update loops
+        cannot raise to the caller, so this callback is the only signal they give.
+
+        **Args:**
+        * `callback_function`: A function or coroutine function that takes no arguments
+        """
+        self._auth_failure_callbacks.append(callback_function)
+
+    def unregister_for_auth_failure_callback(self, callback_function):
+        """
+        Removes a previously registered auth failure callback function.
+
+        **Args:**
+        * `callback_function`: The callback function to remove from the notification list
+        """
+        self._auth_failure_callbacks.remove(callback_function)
 
     @property
     async def unique_device_ids(self) -> Set[str]:

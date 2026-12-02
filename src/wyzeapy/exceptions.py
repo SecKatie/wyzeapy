@@ -24,12 +24,20 @@ class AccessTokenError(Exception):
     """Raised when the access token is invalid or has expired."""
 
 
+class RefreshTokenError(AccessTokenError):
+    """Raised when Wyze rejects the refresh token and the user must log in again."""
+
+
 class LoginError(Exception):
     """Raised during authentication or login failures."""
 
 
 class UnknownApiError(Exception):
     """Raised for unexpected or generic API errors."""
+
+
+class RateLimitError(Exception):
+    """Raised when Wyze answers with HTTP 429 Too Many Requests."""
 
 
 class TwoFactorAuthenticationEnabled(Exception):

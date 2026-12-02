@@ -134,6 +134,39 @@ async def test_execute_token_callbacks_async():
 
 
 @pytest.mark.asyncio
+async def test_unregister_for_auth_failure_callback():
+    wyze = await Wyzeapy.create()
+    mock_callback = MagicMock()
+    wyze.register_for_auth_failure_callback(mock_callback)
+    wyze.unregister_for_auth_failure_callback(mock_callback)
+    assert mock_callback not in wyze._auth_failure_callbacks
+
+
+@pytest.mark.asyncio
+async def test_execute_auth_failure_callbacks_sync_and_async():
+    wyze = await Wyzeapy.create()
+    sync_callback = MagicMock()
+    async_callback = AsyncMock()
+    wyze.register_for_auth_failure_callback(sync_callback)
+    wyze.register_for_auth_failure_callback(async_callback)
+    await wyze.execute_auth_failure_callbacks()
+    sync_callback.assert_called_once_with()
+    async_callback.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_login_passes_auth_failure_callback_to_auth_lib():
+    wyze = await Wyzeapy.create()
+    with patch("wyzeapy.WyzeAuthLib.create", new_callable=AsyncMock) as mock_create:
+        mock_create.return_value = AsyncMock()
+        await wyze.login("email", "password", "key_id", "api_key")
+    assert (
+        mock_create.call_args.kwargs["auth_failure_callback"]
+        == wyze.execute_auth_failure_callbacks
+    )
+
+
+@pytest.mark.asyncio
 async def test_unique_device_ids(mock_auth_lib):
     wyze = await Wyzeapy.create()
     await wyze.login("test@example.com", "password", "key_id", "api_key")

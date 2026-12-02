@@ -30,7 +30,10 @@ from .exceptions import (
     UnknownApiError,
     TwoFactorAuthenticationEnabled,
     AccessTokenError,
+    RateLimitError,
+    RefreshTokenError,
 )
+from .types import ResponseCodes
 from .utils import create_password, check_for_errors_standard
 
 _LOGGER = logging.getLogger(__name__)
@@ -42,6 +45,13 @@ tracking, automatic refresh timing, and secure request methods in WyzeAuthLib.
 """
 
 _EXTRA_CA_BUNDLE = Path(__file__).with_name("wyze_api_ca.pem")
+
+# Response codes from the refresh endpoint that mean the refresh token is no
+# longer usable. Retrying with the same token cannot succeed.
+_REFRESH_REJECTED_CODES = {
+    ResponseCodes.ACCESS_TOKEN_ERROR.value,
+    ResponseCodes.REFRESH_TOKEN_ERROR.value,
+}
 
 
 @cache
@@ -89,6 +99,8 @@ class Token:
         _access_token: Current access token string.
         _refresh_token: Current refresh token string.
         expired: Flag indicating if the token is marked expired.
+        rejected: Flag set once Wyze rejects the refresh token. A rejected
+            token is never sent to Wyze again; the user has to log in.
         _refresh_time: Unix timestamp when token should be refreshed.
 
     Class Attributes:
@@ -104,6 +116,7 @@ class Token:
         self._access_token: str = access_token
         self._refresh_token: str = refresh_token
         self.expired = False
+        self.rejected = False
         if refresh_time:
             self._refresh_time: float = refresh_time
         else:
@@ -153,6 +166,7 @@ class WyzeAuthLib:
         api_key=None,
         token: Optional[Token] = None,
         token_callback: Optional[Callable[[Token], Awaitable[None]]] = None,
+        auth_failure_callback: Optional[Callable[[], Awaitable[None]]] = None,
     ):
         """Initialize WyzeAuthLib for authentication and token management.
 
@@ -163,6 +177,8 @@ class WyzeAuthLib:
             api_key: Third-party API key for Wyze credentials.
             token: Existing Token instance for reuse (optional).
             token_callback: Callback to invoke on token updates.
+            auth_failure_callback: Callback to invoke once when Wyze rejects
+                the refresh token and the user has to log in again.
         """
         self._username = username
         self._password = password
@@ -175,6 +191,9 @@ class WyzeAuthLib:
         self.refresh_lock = asyncio.Lock()
         self.token_callback: Optional[Callable[[Token], Awaitable[None]]] = (
             token_callback
+        )
+        self.auth_failure_callback: Optional[Callable[[], Awaitable[None]]] = (
+            auth_failure_callback
         )
 
     def require_token(self) -> Token:
@@ -196,6 +215,7 @@ class WyzeAuthLib:
         api_key=None,
         token: Optional[Token] = None,
         token_callback: Optional[Callable[[Token], Awaitable[None]]] = None,
+        auth_failure_callback: Optional[Callable[[], Awaitable[None]]] = None,
     ):
         """Factory to instantiate WyzeAuthLib with credentials or existing token.
 
@@ -206,6 +226,7 @@ class WyzeAuthLib:
             api_key: Third-party API key (required for login).
             token: Existing Token instance (skip login flow).
             token_callback: Callback for token refresh events.
+            auth_failure_callback: Callback for a rejected refresh token.
 
         Returns:
             A configured WyzeAuthLib instance.
@@ -220,6 +241,7 @@ class WyzeAuthLib:
             api_key=api_key,
             token=token,
             token_callback=token_callback,
+            auth_failure_callback=auth_failure_callback,
         )
 
         if self._username is None and self._password is None and self.token is None:
@@ -257,6 +279,7 @@ class WyzeAuthLib:
         Raises:
             TwoFactorAuthenticationEnabled: When 2FA is required.
             AccessTokenError: On invalid credentials.
+            RateLimitError: When Wyze is rate limiting logins (HTTP 429).
             UnknownApiError: For other authentication errors.
         """
         self._username = username
@@ -271,11 +294,19 @@ class WyzeAuthLib:
             "User-Agent": "wyzeapy",
         }
 
-        response_json = await self.post(
-            "https://auth-prod.api.wyze.com/api/user/login",
-            headers=headers,
-            json=login_payload,
-        )
+        try:
+            response_json = await self.post(
+                "https://auth-prod.api.wyze.com/api/user/login",
+                headers=headers,
+                json=login_payload,
+            )
+        except ContentTypeError as err:
+            # Wyze answers a rate-limited login with an empty, non-JSON 429.
+            if err.status == 429:
+                raise RateLimitError(
+                    "Wyze is rate limiting logins from this address; try again later"
+                ) from err
+            raise
 
         if response_json.get("errorCode") is not None:
             _LOGGER.error(f"Unable to login with response from Wyze: {response_json}")
@@ -375,11 +406,20 @@ class WyzeAuthLib:
     async def refresh(self) -> None:
         """Exchange the refresh token for a new access token and update internal Token.
 
+        When Wyze rejects the refresh token, the token is marked rejected, the
+        auth failure callback runs once, and later calls raise right away
+        without contacting Wyze. Retrying a rejected token cannot succeed and
+        gets the caller's IP rate limited.
+
         Raises:
-            AccessTokenError: If refresh fails due to invalid refresh token.
+            RefreshTokenError: If Wyze rejected the refresh token, now or before.
+            RateLimitError: When Wyze answers with HTTP 429.
             UnknownApiError: For other errors during refresh.
         """
         token = self.require_token()
+        if token.rejected:
+            raise RefreshTokenError("Wyze rejected the refresh token; log in again")
+
         payload = {
             "phone_id": PHONE_ID,
             "app_name": APP_NAME,
@@ -394,13 +434,26 @@ class WyzeAuthLib:
 
         headers = {"X-API-Key": API_KEY}
 
+        # Read the body before the session closes; the connection goes with it.
         async with _create_client_session() as _session:
             response = await _session.post(
                 f"{WYZE_API_URL}/app/user/refresh_token",
                 headers=headers,
                 json=payload,
             )
-        response_json = await response.json()
+            if response.status == 429:
+                raise RateLimitError("Wyze is rate limiting token refreshes")
+            response_json = await response.json()
+
+        response_code = str(response_json.get("code"))
+        if response_code in _REFRESH_REJECTED_CODES:
+            token.rejected = True
+            _LOGGER.error(
+                "Wyze rejected the refresh token (code %s); log in again",
+                response_code,
+            )
+            await self._notify_auth_failure()
+            raise RefreshTokenError(response_code, response_json.get("msg"))
         check_for_errors_standard(self, response_json)
 
         token.access_token = response_json["data"]["access_token"]
@@ -408,6 +461,15 @@ class WyzeAuthLib:
         if self.token_callback is not None:
             await self.token_callback(token)
         token.expired = False
+
+    async def _notify_auth_failure(self) -> None:
+        """Run the auth failure callback, logging rather than raising its errors."""
+        if self.auth_failure_callback is None:
+            return
+        try:
+            await self.auth_failure_callback()
+        except Exception:
+            _LOGGER.exception("Auth failure callback raised")
 
     def sanitize(self, data):
         """Recursively sanitize sensitive fields in dicts for safe logging.

@@ -1,7 +1,10 @@
 name: Auto Approve Owner PRs
 
+# pull_request, not pull_request_target: GitHub blocks pull_request_target on
+# public repositories by default. Fork PRs get a read-only token here, so the
+# job only runs for branches in this repository.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:
@@ -15,8 +18,9 @@ jobs:
     # actor on synchronize: on opened/reopened the actor didn't write the head
     # commit, and committer identity on unsigned commits can be spoofed.
     if: >-
-      github.event.pull_request.user.login == github.repository_owner ||
-      (github.event.action == 'synchronize' && github.actor == github.repository_owner)
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.pull_request.user.login == github.repository_owner ||
+      (github.event.action == 'synchronize' && github.actor == github.repository_owner))
     steps:
       - name: Check latest committer
         id: latest-committer

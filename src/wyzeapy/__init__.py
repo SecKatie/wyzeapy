@@ -403,7 +403,8 @@ class Wyzeapy:
         ```python
         # Get HMS status
         hms_service = await wyze.hms_service
-        status = await hms_service.get_hms_status()
+        if await hms_service.has_hms:
+            mode = await hms_service.update(hms_service.hms_id)
         ```
         """
 

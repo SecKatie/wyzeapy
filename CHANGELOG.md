@@ -9,6 +9,23 @@ All notable changes to this project will be documented in this file.
 See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## 0.9.0 - 2026-12-02
+
+### Features
+
+* Raise `RefreshTokenError`, a subclass of `AccessTokenError`, when Wyze rejects the refresh token, and add `Wyzeapy.register_for_auth_failure_callback()` so callers can ask the user to log in again (#412)
+* Raise `RateLimitError` when Wyze answers a login, 2FA or token refresh with HTTP 429 (#412)
+
+### Bug Fixes
+
+* Stop retrying a rejected refresh token, which flooded Wyze with refresh calls until it rate limited the user's IP (#412)
+* Keep camera and sensor update workers running after auth errors (#412)
+* Read the token refresh response before its session closes, and refresh HMS calls through the refresh lock (#412)
+* Stop the camera update worker once its event loop closes (#411)
+* Make `has_hms` look up the HMS id when it was never fetched (#410)
+* Route `/app` API calls through app.wyzecam.com, whose certificate chains to the DigiCert G2 root (#296)
+
+- - -
 ## 0.8.1 - 2026-11-05
 
 ### Bug Fixes

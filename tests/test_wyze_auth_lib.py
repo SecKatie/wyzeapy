@@ -240,6 +240,7 @@ class TestWyzeAuthLib(unittest.IsolatedAsyncioTestCase):
 
         await auth_lib.refresh()
 
+        assert auth_lib.token is not None
         self.assertEqual(auth_lib.token.access_token, "new_access")
         self.assertEqual(auth_lib.token.refresh_token, "new_refresh")
         self.assertFalse(auth_lib.token.expired)
@@ -271,6 +272,7 @@ class TestWyzeAuthLib(unittest.IsolatedAsyncioTestCase):
 
         with self.assertRaises(AccessTokenError):
             await auth_lib.refresh()
+        assert auth_lib.token is not None
         self.assertTrue(auth_lib.token.expired)
         mock_check_for_errors_standard.assert_called_once()
 

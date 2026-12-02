@@ -9,7 +9,7 @@ import logging
 from pathlib import Path
 import ssl
 import time
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Awaitable, Callable, Optional
 
 import certifi
 from aiohttp import TCPConnector, ClientSession, ContentTypeError
@@ -98,7 +98,9 @@ class Token:
     # Token is good for 24 hours; schedule refresh after 23 hours
     REFRESH_INTERVAL = 82800
 
-    def __init__(self, access_token, refresh_token, refresh_time: float = None):
+    def __init__(
+        self, access_token, refresh_token, refresh_time: Optional[float] = None
+    ):
         self._access_token: str = access_token
         self._refresh_token: str = refresh_token
         self.expired = False
@@ -150,7 +152,7 @@ class WyzeAuthLib:
         key_id=None,
         api_key=None,
         token: Optional[Token] = None,
-        token_callback=None,
+        token_callback: Optional[Callable[[Token], Awaitable[None]]] = None,
     ):
         """Initialize WyzeAuthLib for authentication and token management.
 
@@ -171,7 +173,19 @@ class WyzeAuthLib:
         self.verification_id = ""
         self.two_factor_type = None
         self.refresh_lock = asyncio.Lock()
-        self.token_callback = token_callback
+        self.token_callback: Optional[Callable[[Token], Awaitable[None]]] = (
+            token_callback
+        )
+
+    def require_token(self) -> Token:
+        """Return the current token, raising if none is available.
+
+        Raises:
+            AccessTokenError: If no token has been obtained yet.
+        """
+        if self.token is None:
+            raise AccessTokenError("No access token available; authenticate first")
+        return self.token
 
     @classmethod
     async def create(
@@ -181,7 +195,7 @@ class WyzeAuthLib:
         key_id=None,
         api_key=None,
         token: Optional[Token] = None,
-        token_callback=None,
+        token_callback: Optional[Callable[[Token], Awaitable[None]]] = None,
     ):
         """Factory to instantiate WyzeAuthLib with credentials or existing token.
 
@@ -269,9 +283,10 @@ class WyzeAuthLib:
                 raise AccessTokenError
             raise UnknownApiError(response_json)
 
-        if response_json.get("mfa_options") is not None:
+        mfa_options = response_json.get("mfa_options")
+        if mfa_options is not None:
             # Store the TOTP verification setting in the token and raise exception
-            if "TotpVerificationCode" in response_json.get("mfa_options"):
+            if "TotpVerificationCode" in mfa_options:
                 self.two_factor_type = "TOTP"
                 # Store the verification_id from the response, it's needed for the 2fa payload.
                 self.verification_id = response_json["mfa_details"]["totp_apps"][0][
@@ -279,7 +294,7 @@ class WyzeAuthLib:
                 ]
                 raise TwoFactorAuthenticationEnabled
                 # 2fa using SMS, store sms as 2fa method in token, send the code then raise exception
-            if "PrimaryPhone" in response_json.get("mfa_options"):
+            if "PrimaryPhone" in mfa_options:
                 self.two_factor_type = "SMS"
                 params = {
                     "mfaPhoneType": "Primary",
@@ -295,11 +310,11 @@ class WyzeAuthLib:
                 self.session_id = response_json["session_id"]
                 raise TwoFactorAuthenticationEnabled
 
-        self.token = Token(
-            response_json["access_token"], response_json["refresh_token"]
-        )
-        await self.token_callback(self.token)
-        return self.token
+        token = Token(response_json["access_token"], response_json["refresh_token"])
+        self.token = token
+        if self.token_callback is not None:
+            await self.token_callback(token)
+        return token
 
     async def get_token_with_2fa(self, verification_code) -> Token:
         """Complete login flow using two-factor authentication code.
@@ -338,22 +353,22 @@ class WyzeAuthLib:
             "https://auth-prod.api.wyze.com/user/login", headers=headers, json=payload
         )
 
-        self.token = Token(
-            response_json["access_token"], response_json["refresh_token"]
-        )
-        await self.token_callback(self.token)
-        return self.token
+        token = Token(response_json["access_token"], response_json["refresh_token"])
+        self.token = token
+        if self.token_callback is not None:
+            await self.token_callback(token)
+        return token
 
     @property
     def should_refresh(self) -> bool:
         """Check whether the current token has reached its refresh time."""
-        return time.time() >= self.token.refresh_time
+        return time.time() >= self.require_token().refresh_time
 
     async def refresh_if_should(self):
         """Refresh the token proactively if expired or past refresh_time."""
-        if self.should_refresh or self.token.expired:
+        if self.should_refresh or self.require_token().expired:
             async with self.refresh_lock:
-                if self.should_refresh or self.token.expired:
+                if self.should_refresh or self.require_token().expired:
                     _LOGGER.debug("Should refresh. Refreshing...")
                     await self.refresh()
 
@@ -364,6 +379,7 @@ class WyzeAuthLib:
             AccessTokenError: If refresh fails due to invalid refresh token.
             UnknownApiError: For other errors during refresh.
         """
+        token = self.require_token()
         payload = {
             "phone_id": PHONE_ID,
             "app_name": APP_NAME,
@@ -373,7 +389,7 @@ class WyzeAuthLib:
             "phone_system_type": PHONE_SYSTEM_TYPE,
             "app_ver": APP_VER,
             "ts": int(time.time()),
-            "refresh_token": self.token.refresh_token,
+            "refresh_token": token.refresh_token,
         }
 
         headers = {"X-API-Key": API_KEY}
@@ -387,10 +403,11 @@ class WyzeAuthLib:
         response_json = await response.json()
         check_for_errors_standard(self, response_json)
 
-        self.token.access_token = response_json["data"]["access_token"]
-        self.token.refresh_token = response_json["data"]["refresh_token"]
-        await self.token_callback(self.token)
-        self.token.expired = False
+        token.access_token = response_json["data"]["access_token"]
+        token.refresh_token = response_json["data"]["refresh_token"]
+        if self.token_callback is not None:
+            await self.token_callback(token)
+        token.expired = False
 
     def sanitize(self, data):
         """Recursively sanitize sensitive fields in dicts for safe logging.

@@ -45,6 +45,14 @@ class Bulb(Device):
         """Variable that stores the on/off state of the bulb"""
         self.cloud_fallback: bool = False
         """Variable that stores the cloud fallback state of the bulb"""
+        self.color_mode: Optional[str] = None
+        """Variable that stores the color mode of the bulb"""
+        self.sun_match: bool = False
+        """Variable that stores the sun match state of the bulb"""
+        self.effects: Optional[str] = None
+        """Variable that stores the light strip effect of the bulb"""
+        self.music_mode: bool = False
+        """Variable that stores the music mode state of the bulb"""
         super().__init__(dictionary)
 
         self.ip = self.device_params["ip"]

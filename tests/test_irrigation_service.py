@@ -17,12 +17,18 @@ class TestIrrigationService(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.mock_auth_lib = MagicMock(spec=WyzeAuthLib)
         self.irrigation_service = IrrigationService(auth_lib=self.mock_auth_lib)
-        self.irrigation_service.get_iot_prop = AsyncMock()
-        self.irrigation_service.get_zone_by_device = AsyncMock()
-        self.irrigation_service.get_object_list = AsyncMock()
+        self.mock_get_iot_prop = AsyncMock()
+        self.irrigation_service.get_iot_prop = self.mock_get_iot_prop
+        self.mock_get_zone_by_device = AsyncMock()
+        self.irrigation_service.get_zone_by_device = self.mock_get_zone_by_device
+        self.mock_get_object_list = AsyncMock()
+        self.irrigation_service.get_object_list = self.mock_get_object_list
         self.irrigation_service._get_iot_prop = AsyncMock()
         self.irrigation_service._get_zone_by_device = AsyncMock()
-        self.irrigation_service._irrigation_device_info = AsyncMock()
+        self.mock_irrigation_device_info = AsyncMock()
+        self.irrigation_service._irrigation_device_info = (
+            self.mock_irrigation_device_info
+        )
 
         # Create test irrigation
         self.test_irrigation = Irrigation(
@@ -38,7 +44,7 @@ class TestIrrigationService(unittest.IsolatedAsyncioTestCase):
 
     async def test_update_irrigation(self):
         # Mock IoT properties response
-        self.irrigation_service.get_iot_prop.return_value = {
+        self.mock_get_iot_prop.return_value = {
             "data": {
                 "props": {
                     "RSSI": "-65",
@@ -51,7 +57,7 @@ class TestIrrigationService(unittest.IsolatedAsyncioTestCase):
         }
 
         # Mock zones response
-        self.irrigation_service.get_zone_by_device.return_value = {
+        self.mock_get_zone_by_device.return_value = {
             "data": {
                 "zones": [
                     {
@@ -107,7 +113,7 @@ class TestIrrigationService(unittest.IsolatedAsyncioTestCase):
         }
 
         # Mock the get_object_list to return our mock irrigation device
-        self.irrigation_service.get_object_list.return_value = [mock_irrigation]
+        self.mock_get_object_list.return_value = [mock_irrigation]
 
         # Get the irrigations
         irrigations = await self.irrigation_service.get_irrigations()
@@ -117,7 +123,7 @@ class TestIrrigationService(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(irrigations[0], Irrigation)
         self.assertEqual(irrigations[0].product_model, "BS_WK1")
         self.assertEqual(irrigations[0].mac, "IRRIG123")
-        self.irrigation_service.get_object_list.assert_awaited_once()
+        self.mock_get_object_list.assert_awaited_once()
 
     async def test_set_zone_quickrun_duration(self):
         # Setup test irrigation with zones
@@ -162,13 +168,11 @@ class TestIrrigationService(unittest.IsolatedAsyncioTestCase):
         )  # Second zone should be unchanged at 900
 
     async def test_update_with_invalid_property(self):
-        self.irrigation_service.get_iot_prop.return_value = {
+        self.mock_get_iot_prop.return_value = {
             "data": {"props": {"invalid_property": "some_value", "RSSI": "-65"}}
         }
 
-        self.irrigation_service.get_zone_by_device.return_value = {
-            "data": {"zones": []}
-        }
+        self.mock_get_zone_by_device.return_value = {"data": {"zones": []}}
 
         updated_irrigation = await self.irrigation_service.update(self.test_irrigation)
         self.assertEqual(updated_irrigation.RSSI, "-65")
@@ -218,7 +222,7 @@ class TestIrrigationService(unittest.IsolatedAsyncioTestCase):
 
     async def test_update_device_props(self):
         # Mock IoT properties response
-        self.irrigation_service.get_iot_prop.return_value = {
+        self.mock_get_iot_prop.return_value = {
             "data": {
                 "props": {
                     "RSSI": "-70",
@@ -243,7 +247,7 @@ class TestIrrigationService(unittest.IsolatedAsyncioTestCase):
 
     async def test_update_device_props_disconnected(self):
         # Mock IoT properties response with disconnected state
-        self.irrigation_service.get_iot_prop.return_value = {
+        self.mock_get_iot_prop.return_value = {
             "data": {
                 "props": {
                     "RSSI": "-80",
@@ -267,29 +271,30 @@ class TestIrrigationService(unittest.IsolatedAsyncioTestCase):
     async def test_get_iot_prop(self):
         # Mock the get_iot_prop method directly to test the public interface
         expected_response = {"data": {"props": {"RSSI": "-65"}}}
-        self.irrigation_service.get_iot_prop.return_value = expected_response
+        self.mock_get_iot_prop.return_value = expected_response
 
         # Test get_iot_prop
         result = await self.irrigation_service.get_iot_prop(self.test_irrigation)
 
         # Verify the call was made and returned expected result
-        self.irrigation_service.get_iot_prop.assert_awaited_once_with(
-            self.test_irrigation
-        )
+        self.mock_get_iot_prop.assert_awaited_once_with(self.test_irrigation)
         self.assertEqual(result, expected_response)
 
     async def test_get_device_info(self):
         # Mock the _irrigation_device_info method
-        self.irrigation_service._irrigation_device_info = AsyncMock()
+        self.mock_irrigation_device_info = AsyncMock()
+        self.irrigation_service._irrigation_device_info = (
+            self.mock_irrigation_device_info
+        )
         expected_response = {"data": {"props": {"enable_schedules": True}}}
-        self.irrigation_service._irrigation_device_info.return_value = expected_response
+        self.mock_irrigation_device_info.return_value = expected_response
 
         # Test get_device_info
         result = await self.irrigation_service.get_device_info(self.test_irrigation)
 
         # Verify the call was made with correct parameters
         expected_keys = "wiring,sensor,enable_schedules,notification_enable,notification_watering_begins,notification_watering_ends,notification_watering_is_skipped,skip_low_temp,skip_wind,skip_rain,skip_saturation"
-        self.irrigation_service._irrigation_device_info.assert_awaited_once_with(
+        self.mock_irrigation_device_info.assert_awaited_once_with(
             "https://wyze-lockwood-service.wyzecam.com/plugin/irrigation/device_info",
             self.test_irrigation,
             expected_keys,
@@ -314,6 +319,7 @@ class TestIrrigationService(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result["data"]["props"]["enable_schedules"])
         auth_lib.refresh_if_should.assert_awaited_once()
         request = auth_lib.get.await_args
+        assert request is not None
         self.assertEqual(
             request.args[0],
             "https://wyze-lockwood-service.wyzecam.com/plugin/irrigation/device_info",
@@ -347,15 +353,13 @@ class TestIrrigationService(unittest.IsolatedAsyncioTestCase):
     async def test_get_zone_by_device_method(self):
         # Mock the get_zone_by_device method directly to test the public interface
         expected_response = {"data": {"zones": [{"zone_number": 1, "name": "Zone 1"}]}}
-        self.irrigation_service.get_zone_by_device.return_value = expected_response
+        self.mock_get_zone_by_device.return_value = expected_response
 
         # Test get_zone_by_device
         result = await self.irrigation_service.get_zone_by_device(self.test_irrigation)
 
         # Verify the call was made and returned expected result
-        self.irrigation_service.get_zone_by_device.assert_awaited_once_with(
-            self.test_irrigation
-        )
+        self.mock_get_zone_by_device.assert_awaited_once_with(self.test_irrigation)
         self.assertEqual(result, expected_response)
 
 
@@ -447,9 +451,12 @@ class TestIrrigationServiceEdgeCases(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.mock_auth_lib = MagicMock(spec=WyzeAuthLib)
         self.irrigation_service = IrrigationService(auth_lib=self.mock_auth_lib)
-        self.irrigation_service.get_iot_prop = AsyncMock()
-        self.irrigation_service.get_zone_by_device = AsyncMock()
-        self.irrigation_service.get_object_list = AsyncMock()
+        self.mock_get_iot_prop = AsyncMock()
+        self.irrigation_service.get_iot_prop = self.mock_get_iot_prop
+        self.mock_get_zone_by_device = AsyncMock()
+        self.irrigation_service.get_zone_by_device = self.mock_get_zone_by_device
+        self.mock_get_object_list = AsyncMock()
+        self.irrigation_service.get_object_list = self.mock_get_object_list
 
         # Create test irrigation
         self.test_irrigation = Irrigation(
@@ -465,7 +472,7 @@ class TestIrrigationServiceEdgeCases(unittest.IsolatedAsyncioTestCase):
 
     async def test_update_with_empty_zones(self):
         # Mock IoT properties response
-        self.irrigation_service.get_iot_prop.return_value = {
+        self.mock_get_iot_prop.return_value = {
             "data": {
                 "props": {
                     "RSSI": "-65",
@@ -478,9 +485,7 @@ class TestIrrigationServiceEdgeCases(unittest.IsolatedAsyncioTestCase):
         }
 
         # Mock empty zones response
-        self.irrigation_service.get_zone_by_device.return_value = {
-            "data": {"zones": []}
-        }
+        self.mock_get_zone_by_device.return_value = {"data": {"zones": []}}
 
         updated_irrigation = await self.irrigation_service.update(self.test_irrigation)
 
@@ -490,11 +495,9 @@ class TestIrrigationServiceEdgeCases(unittest.IsolatedAsyncioTestCase):
 
     async def test_update_with_missing_iot_props(self):
         # Mock IoT properties response with missing props
-        self.irrigation_service.get_iot_prop.return_value = {"data": {"props": {}}}
+        self.mock_get_iot_prop.return_value = {"data": {"props": {}}}
 
-        self.irrigation_service.get_zone_by_device.return_value = {
-            "data": {"zones": []}
-        }
+        self.mock_get_zone_by_device.return_value = {"data": {"zones": []}}
 
         updated_irrigation = await self.irrigation_service.update(self.test_irrigation)
 
@@ -509,13 +512,13 @@ class TestIrrigationServiceEdgeCases(unittest.IsolatedAsyncioTestCase):
 
     async def test_get_irrigations_empty_device_list(self):
         # Mock empty device list
-        self.irrigation_service.get_object_list.return_value = []
+        self.mock_get_object_list.return_value = []
 
         irrigations = await self.irrigation_service.get_irrigations()
 
         # Verify empty list returned
         self.assertEqual(len(irrigations), 0)
-        self.irrigation_service.get_object_list.assert_awaited_once()
+        self.mock_get_object_list.assert_awaited_once()
 
     async def test_get_irrigations_no_irrigation_devices(self):
         # Mock device list with non-irrigation devices
@@ -527,7 +530,7 @@ class TestIrrigationServiceEdgeCases(unittest.IsolatedAsyncioTestCase):
         mock_bulb.type = DeviceTypes.LIGHT
         mock_bulb.product_model = "LIGHT_V1"
 
-        self.irrigation_service.get_object_list.return_value = [mock_camera, mock_bulb]
+        self.mock_get_object_list.return_value = [mock_camera, mock_bulb]
 
         irrigations = await self.irrigation_service.get_irrigations()
 
@@ -546,7 +549,7 @@ class TestIrrigationServiceEdgeCases(unittest.IsolatedAsyncioTestCase):
             "nickname": "Test Irrigation",
         }
 
-        self.irrigation_service.get_object_list.return_value = [mock_irrigation]
+        self.mock_get_object_list.return_value = [mock_irrigation]
 
         irrigations = await self.irrigation_service.get_irrigations()
 
@@ -702,6 +705,7 @@ class TestIrrigationServiceEdgeCases(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertIsNotNone(result)
+        assert result is not None
         self.assertEqual(result.schedule_type, "MANUAL")
 
     async def test_get_current_run_does_not_guess_between_sequential_zones(self):

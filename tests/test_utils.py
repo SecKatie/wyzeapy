@@ -1,4 +1,5 @@
 import unittest
+from typing import cast
 from unittest.mock import MagicMock
 from wyzeapy.utils import (
     pad,
@@ -197,7 +198,7 @@ class TestUtils(unittest.TestCase):
         mock_event = MagicMock(spec=Event)
         mock_event.device_mac = "test_mac"
         events = [mock_event]
-        result = return_event_for_device(mock_device, events)
+        result = return_event_for_device(mock_device, cast(list[Event], events))
         self.assertEqual(result, mock_event)
 
     def test_return_event_for_device_not_found(self):
@@ -206,7 +207,7 @@ class TestUtils(unittest.TestCase):
         mock_event = MagicMock(spec=Event)
         mock_event.device_mac = "test_mac_1"
         events = [mock_event]
-        result = return_event_for_device(mock_device, events)
+        result = return_event_for_device(mock_device, cast(list[Event], events))
         self.assertIsNone(result)
 
     def test_create_pid_pair(self):

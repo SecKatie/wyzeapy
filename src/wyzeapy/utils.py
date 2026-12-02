@@ -133,7 +133,7 @@ def check_for_errors_standard(service, response_json: Dict[str, Any]) -> None:
         if response_code == ResponseCodes.PARAMETER_ERROR.value:
             raise ParameterError(response_code, response_json["msg"])
         elif response_code == ResponseCodes.ACCESS_TOKEN_ERROR.value:
-            service._auth_lib.token.expired = True
+            service._auth_lib.require_token().expired = True
             raise AccessTokenError(
                 response_code, "Access Token expired, attempting to refresh"
             )
@@ -155,7 +155,7 @@ def check_for_errors_lock(service, response_json: Dict[str, Any]) -> None:
         if response_json.get("code") == ResponseCodes.PARAMETER_ERROR.value:
             raise ParameterError(response_json)
         elif response_json.get("code") == ResponseCodes.ACCESS_TOKEN_ERROR.value:
-            service._auth_lib.token.expired = True
+            service._auth_lib.require_token().expired = True
             raise AccessTokenError("Access Token expired, attempting to refresh")
         else:
             raise UnknownApiError(response_json)
@@ -171,7 +171,7 @@ def check_for_errors_devicemgmt(service, response_json: Dict[Any, Any]) -> None:
     """
     if response_json["status"] != 200:
         if "InvalidTokenError>" in response_json["response"]["errors"][0]["message"]:
-            service._auth_lib.token.expired = True
+            service._auth_lib.require_token().expired = True
             raise AccessTokenError("Access Token expired, attempting to refresh")
         else:
             raise UnknownApiError(response_json)
@@ -187,7 +187,7 @@ def check_for_errors_iot(service, response_json: Dict[Any, Any]) -> None:
     """
     if response_json["code"] != 1:
         if str(response_json["code"]) == ResponseCodes.ACCESS_TOKEN_ERROR.value:
-            service._auth_lib.token.expired = True
+            service._auth_lib.require_token().expired = True
             raise AccessTokenError("Access Token expired, attempting to refresh")
         else:
             raise UnknownApiError(response_json)
@@ -202,7 +202,7 @@ def check_for_errors_hms(service, response_json: Dict[Any, Any]) -> None:
         response_json: The JSON response from the HMS API.
     """
     if response_json["message"] is None:
-        service._auth_lib.token.expired = True
+        service._auth_lib.require_token().expired = True
         raise AccessTokenError("Access Token expired, attempting to refresh")
 
 

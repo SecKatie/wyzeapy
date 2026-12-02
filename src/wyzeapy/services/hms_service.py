@@ -6,6 +6,7 @@
 from enum import Enum
 from typing import Optional
 
+from ..exceptions import ParameterError
 from ..wyze_auth_lib import WyzeAuthLib
 from .base_service import BaseService
 
@@ -45,14 +46,22 @@ class HMSService(BaseService):
 
         return self._hms_id is not None
 
+    def _require_hms_id(self) -> str:
+        """Return the hms_id, raising if the account has no HMS."""
+        hms_id = self.hms_id
+        if hms_id is None:
+            raise ParameterError("No HMS id is available for this account")
+        return hms_id
+
     async def set_mode(self, mode: HMSMode):
         if mode == HMSMode.DISARMED:
-            await self._disable_reme_alarm(self.hms_id)
-            await self._monitoring_profile_active(self.hms_id, 0, 0)
+            hms_id = self._require_hms_id()
+            await self._disable_reme_alarm(hms_id)
+            await self._monitoring_profile_active(hms_id, 0, 0)
         elif mode == HMSMode.AWAY:
-            await self._monitoring_profile_active(self.hms_id, 0, 1)
+            await self._monitoring_profile_active(self._require_hms_id(), 0, 1)
         elif mode == HMSMode.HOME:
-            await self._monitoring_profile_active(self.hms_id, 1, 0)
+            await self._monitoring_profile_active(self._require_hms_id(), 1, 0)
 
     async def _get_hms_id(self) -> Optional[str]:
         """

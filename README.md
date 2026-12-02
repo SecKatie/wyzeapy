@@ -114,6 +114,14 @@ Then open `htmlcov/index.html` in your web browser to view the detailed coverage
 .venv/bin/coverage run -m unittest discover tests && .venv/bin/coverage report -m
 ```
 
+### Type checking
+
+Type checking uses [ty](https://docs.astral.sh/ty/) and runs in CI for both `src/` and `tests/`:
+
+```bash
+uv run ty check
+```
+
 ### Documentation
 
 Docs are generated using [pdoc](https://pdoc.dev/). To generate docs for this project, run:

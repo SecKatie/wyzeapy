@@ -9,9 +9,12 @@ class TestSensorService(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.mock_auth_lib = MagicMock(spec=WyzeAuthLib)
         self.sensor_service = SensorService(auth_lib=self.mock_auth_lib)
-        self.sensor_service._get_device_info = AsyncMock()
-        self.sensor_service.get_updated_params = AsyncMock()
-        self.sensor_service.get_object_list = AsyncMock()
+        self.mock_get_device_info = AsyncMock()
+        self.sensor_service._get_device_info = self.mock_get_device_info
+        self.mock_get_updated_params = AsyncMock()
+        self.sensor_service.get_updated_params = self.mock_get_updated_params
+        self.mock_get_object_list = AsyncMock()
+        self.sensor_service.get_object_list = self.mock_get_object_list
 
         # Reset the class-level subscribers list
         self.sensor_service._subscribers = []
@@ -62,49 +65,49 @@ class TestSensorService(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_update_motion_sensor_detected(self):
-        self.sensor_service.get_updated_params.return_value = {"motion_state": 1}
+        self.mock_get_updated_params.return_value = {"motion_state": 1}
 
         updated_sensor = await self.sensor_service.update(self.motion_sensor)
         self.assertTrue(updated_sensor.detected)
-        self.sensor_service._get_device_info.assert_not_called()
+        self.mock_get_device_info.assert_not_called()
 
     async def test_update_motion_sensor_not_detected(self):
-        self.sensor_service.get_updated_params.return_value = {"motion_state": 0}
+        self.mock_get_updated_params.return_value = {"motion_state": 0}
 
         updated_sensor = await self.sensor_service.update(self.motion_sensor)
         self.assertFalse(updated_sensor.detected)
-        self.sensor_service._get_device_info.assert_not_called()
+        self.mock_get_device_info.assert_not_called()
 
     async def test_update_contact_sensor_detected(self):
-        self.sensor_service.get_updated_params.return_value = {"open_close_state": 1}
+        self.mock_get_updated_params.return_value = {"open_close_state": 1}
 
         updated_sensor = await self.sensor_service.update(self.contact_sensor)
         self.assertTrue(updated_sensor.detected)
-        self.sensor_service._get_device_info.assert_not_called()
+        self.mock_get_device_info.assert_not_called()
 
     async def test_update_contact_sensor_not_detected(self):
-        self.sensor_service.get_updated_params.return_value = {"open_close_state": 0}
+        self.mock_get_updated_params.return_value = {"open_close_state": 0}
 
         updated_sensor = await self.sensor_service.update(self.contact_sensor)
         self.assertFalse(updated_sensor.detected)
-        self.sensor_service._get_device_info.assert_not_called()
+        self.mock_get_device_info.assert_not_called()
 
     async def test_update_leak_sensor_detected(self):
-        self.sensor_service.get_updated_params.return_value = {"ws_detect_state": 1}
+        self.mock_get_updated_params.return_value = {"ws_detect_state": 1}
 
         updated_sensor = await self.sensor_service.update(self.leak_sensor)
         self.assertTrue(updated_sensor.detected)
-        self.sensor_service._get_device_info.assert_not_called()
+        self.mock_get_device_info.assert_not_called()
 
     async def test_update_leak_sensor_not_detected(self):
-        self.sensor_service.get_updated_params.return_value = {"ws_detect_state": 0}
+        self.mock_get_updated_params.return_value = {"ws_detect_state": 0}
 
         updated_sensor = await self.sensor_service.update(self.leak_sensor)
         self.assertFalse(updated_sensor.detected)
-        self.sensor_service._get_device_info.assert_not_called()
+        self.mock_get_device_info.assert_not_called()
 
     async def test_update_temperature_humidity_sensor(self):
-        self.sensor_service.get_updated_params.return_value = {
+        self.mock_get_updated_params.return_value = {
             "th_sensor_temperature": "73.42",
             "th_sensor_humidity": 76,
         }
@@ -112,7 +115,7 @@ class TestSensorService(unittest.IsolatedAsyncioTestCase):
         updated_sensor = await self.sensor_service.update(self.temp_humidity_sensor)
         self.assertEqual(updated_sensor.device_params["th_sensor_temperature"], "73.42")
         self.assertEqual(updated_sensor.device_params["th_sensor_humidity"], 76)
-        self.sensor_service._get_device_info.assert_not_called()
+        self.mock_get_device_info.assert_not_called()
 
     async def test_get_sensors(self):
         mock_motion_device = MagicMock()
@@ -147,7 +150,7 @@ class TestSensorService(unittest.IsolatedAsyncioTestCase):
             "mac": "TEMPHUMID321",
         }
 
-        self.sensor_service.get_object_list.return_value = [
+        self.mock_get_object_list.return_value = [
             mock_motion_device,
             mock_contact_device,
             mock_leak_device,
@@ -161,7 +164,7 @@ class TestSensorService(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(sensors[1], Sensor)
         self.assertIsInstance(sensors[2], Sensor)
         self.assertIsInstance(sensors[3], Sensor)
-        self.sensor_service.get_object_list.assert_awaited_once()
+        self.mock_get_object_list.assert_awaited_once()
 
     async def test_register_for_updates(self):
         mock_callback = MagicMock()
@@ -193,13 +196,13 @@ class TestSensorService(unittest.IsolatedAsyncioTestCase):
                 "raw_dict": {},
             }
         )
-        self.sensor_service._get_device_info.return_value = {
+        self.mock_get_device_info.return_value = {
             "data": {"property_list": [{"pid": "unknown_property", "value": "1"}]}
         }
 
         updated_sensor = await self.sensor_service.update(unrecognized_sensor)
         self.assertFalse(updated_sensor.detected)  # Should maintain default value
-        self.sensor_service._get_device_info.assert_called_once()
+        self.mock_get_device_info.assert_called_once()
 
     async def test_update_worker_sleeps_between_passes(self):
         self.sensor_service._subscribers = [(self.motion_sensor, MagicMock())]

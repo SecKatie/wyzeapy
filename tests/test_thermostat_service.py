@@ -20,9 +20,16 @@ class TestThermostatService(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.mock_auth_lib = MagicMock(spec=WyzeAuthLib)
         self.thermostat_service = ThermostatService(auth_lib=self.mock_auth_lib)
-        self.thermostat_service._thermostat_get_iot_prop = AsyncMock()
-        self.thermostat_service._thermostat_set_iot_prop = AsyncMock()
-        self.thermostat_service.get_object_list = AsyncMock()
+        self.mock_thermostat_get_iot_prop = AsyncMock()
+        self.thermostat_service._thermostat_get_iot_prop = (
+            self.mock_thermostat_get_iot_prop
+        )
+        self.mock_thermostat_set_iot_prop = AsyncMock()
+        self.thermostat_service._thermostat_set_iot_prop = (
+            self.mock_thermostat_set_iot_prop
+        )
+        self.mock_get_object_list = AsyncMock()
+        self.thermostat_service.get_object_list = self.mock_get_object_list
 
         # Create test thermostat
         self.test_thermostat = Thermostat(
@@ -37,7 +44,7 @@ class TestThermostatService(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_update_thermostat(self):
-        self.thermostat_service._thermostat_get_iot_prop.return_value = {
+        self.mock_thermostat_get_iot_prop.return_value = {
             "data": {
                 "props": {
                     "temp_unit": "F",
@@ -78,23 +85,23 @@ class TestThermostatService(unittest.IsolatedAsyncioTestCase):
             "mac": "THERM123",
         }
 
-        self.thermostat_service.get_object_list.return_value = [mock_thermostat]
+        self.mock_get_object_list.return_value = [mock_thermostat]
 
         thermostats = await self.thermostat_service.get_thermostats()
 
         self.assertEqual(len(thermostats), 1)
         self.assertIsInstance(thermostats[0], Thermostat)
-        self.thermostat_service.get_object_list.assert_awaited_once()
+        self.mock_get_object_list.assert_awaited_once()
 
     async def test_set_cool_point(self):
         await self.thermostat_service.set_cool_point(self.test_thermostat, 75)
-        self.thermostat_service._thermostat_set_iot_prop.assert_awaited_with(
+        self.mock_thermostat_set_iot_prop.assert_awaited_with(
             self.test_thermostat, ThermostatProps.COOL_SP, "75"
         )
 
     async def test_set_heat_point(self):
         await self.thermostat_service.set_heat_point(self.test_thermostat, 68)
-        self.thermostat_service._thermostat_set_iot_prop.assert_awaited_with(
+        self.mock_thermostat_set_iot_prop.assert_awaited_with(
             self.test_thermostat, ThermostatProps.HEAT_SP, "68"
         )
 
@@ -107,7 +114,9 @@ class TestThermostatService(unittest.IsolatedAsyncioTestCase):
     async def _assert_set_point_request(self, setter_name, temperature, expected_props):
         # Exercise real payload construction and signing, mocking only transport/auth.
         service = ThermostatService(auth_lib=self.mock_auth_lib)
-        self.mock_auth_lib.token = Token("test_access_token", "test_refresh_token")
+        token = Token("test_access_token", "test_refresh_token")
+        self.mock_auth_lib.token = token
+        self.mock_auth_lib.require_token.return_value = token
         self.mock_auth_lib.post.return_value = {"code": 1}
 
         await getattr(service, setter_name)(self.test_thermostat, temperature)
@@ -136,24 +145,24 @@ class TestThermostatService(unittest.IsolatedAsyncioTestCase):
 
     async def test_set_hvac_mode(self):
         await self.thermostat_service.set_hvac_mode(self.test_thermostat, HVACMode.COOL)
-        self.thermostat_service._thermostat_set_iot_prop.assert_awaited_with(
+        self.mock_thermostat_set_iot_prop.assert_awaited_with(
             self.test_thermostat, ThermostatProps.MODE_SYS, HVACMode.COOL.value
         )
 
     async def test_set_fan_mode(self):
         await self.thermostat_service.set_fan_mode(self.test_thermostat, FanMode.ON)
-        self.thermostat_service._thermostat_set_iot_prop.assert_awaited_with(
+        self.mock_thermostat_set_iot_prop.assert_awaited_with(
             self.test_thermostat, ThermostatProps.FAN_MODE, FanMode.ON.value
         )
 
     async def test_set_preset(self):
         await self.thermostat_service.set_preset(self.test_thermostat, Preset.AWAY)
-        self.thermostat_service._thermostat_set_iot_prop.assert_awaited_with(
+        self.mock_thermostat_set_iot_prop.assert_awaited_with(
             self.test_thermostat, ThermostatProps.CURRENT_SCENARIO, Preset.AWAY.value
         )
 
     async def test_update_with_invalid_property(self):
-        self.thermostat_service._thermostat_get_iot_prop.return_value = {
+        self.mock_thermostat_get_iot_prop.return_value = {
             "data": {"props": {"invalid_property": "some_value", "temperature": "71.5"}}
         }
 

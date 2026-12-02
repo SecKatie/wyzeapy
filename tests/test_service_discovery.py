@@ -2,6 +2,7 @@
 
 import unittest
 from types import SimpleNamespace
+from typing import cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from wyzeapy.services.air_purifier_service import AirPurifierService
@@ -14,6 +15,7 @@ from wyzeapy.services.sensor_service import SensorService
 from wyzeapy.services.switch_service import SwitchService
 from wyzeapy.services.thermostat_service import ThermostatService
 from wyzeapy.services.wall_switch_service import WallSwitchService
+from wyzeapy.wyze_auth_lib import WyzeAuthLib
 
 
 DISCOVERY_METHODS = (
@@ -77,13 +79,15 @@ class TestServiceDiscovery(unittest.IsolatedAsyncioTestCase):
                 "data": {"device_list": [{"mac": mac, "product_type": "Plug"}]},
             }
 
+        token = SimpleNamespace(access_token="fake-token")
         auth = SimpleNamespace(
-            token=SimpleNamespace(access_token="fake-token"),
+            token=token,
+            require_token=MagicMock(return_value=token),
             refresh_if_should=AsyncMock(),
             post=AsyncMock(side_effect=[inventory("first"), inventory("second")]),
         )
-        service = SwitchService(auth)
-        inherited = SwitchService(auth)
+        service = SwitchService(cast(WyzeAuthLib, auth))
+        inherited = SwitchService(cast(WyzeAuthLib, auth))
         self.assertEqual(
             [device.mac for device in await service.get_switches()], ["first"]
         )

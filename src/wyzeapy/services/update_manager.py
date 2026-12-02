@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 from heapq import heappush, heappop
 from typing import Any
 from math import ceil
+from ..exceptions import RefreshTokenError
 from ..types import Device
 import logging
 import threading
@@ -59,6 +60,10 @@ class DeviceUpdater(object):
                 self.device = await self.service.update(self.device)
                 # Callback to provide the updated info to the subscriber
                 self.device.callback_function(self.device)
+            except RefreshTokenError:
+                # The auth lib logs the rejection once and stops calling Wyze;
+                # a traceback here on every pass would only flood the log.
+                _LOGGER.debug("Skipping update until the user logs in again")
             except Exception:
                 _LOGGER.exception("Unknown error happened during updating device info")
             finally:

@@ -11,7 +11,12 @@ from typing import List, Callable, Tuple, Optional
 
 from aiohttp import ClientOSError, ContentTypeError
 
-from ..exceptions import UnknownApiError
+from ..exceptions import (
+    AccessTokenError,
+    RateLimitError,
+    RefreshTokenError,
+    UnknownApiError,
+)
 from .base_service import BaseService
 from ..types import Device, PropertyIDs, DeviceTypes
 
@@ -96,10 +101,15 @@ class SensorService(BaseService):
                             self.update(sensor), loop
                         ).result()
                     )
+                except RefreshTokenError:
+                    # Logged once by the auth lib; skip until the user logs in.
+                    _LOGGER.debug("Skipping update until the user logs in again")
                 except UnknownApiError as e:
                     _LOGGER.warning(
                         f"The update method detected an UnknownApiError: {e}"
                     )
+                except (AccessTokenError, RateLimitError) as e:
+                    _LOGGER.warning(f"The update method failed to authenticate: {e}")
                 except ClientOSError as e:
                     _LOGGER.error(f"A network error was detected: {e}")
                 except ContentTypeError as e:

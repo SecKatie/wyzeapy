@@ -1,5 +1,6 @@
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
+from wyzeapy.exceptions import RateLimitError, RefreshTokenError
 from wyzeapy.services.sensor_service import SensorService, Sensor
 from wyzeapy.types import DeviceTypes
 from wyzeapy.wyze_auth_lib import WyzeAuthLib
@@ -227,6 +228,32 @@ class TestSensorService(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(mock_sleep.call_count, 3)
         mock_sleep.assert_called_with(self.sensor_service._worker_loop_interval)
+
+    def test_update_worker_survives_auth_errors(self):
+        self.sensor_service._subscribers = [(self.motion_sensor, MagicMock())]
+        self.sensor_service.update = MagicMock(return_value="unused")
+
+        mock_future = MagicMock()
+        mock_future.result.side_effect = [
+            RefreshTokenError("2002"),
+            RateLimitError("429"),
+        ]
+
+        with (
+            patch(
+                "wyzeapy.services.sensor_service.asyncio.run_coroutine_threadsafe",
+                return_value=mock_future,
+            ),
+            patch(
+                "wyzeapy.services.sensor_service.time.sleep",
+                side_effect=[None, RuntimeError("stop loop")],
+            ),
+        ):
+            # Only the sentinel stops the loop; the auth errors are handled.
+            with self.assertRaisesRegex(RuntimeError, "stop loop"):
+                self.sensor_service.update_worker(loop=MagicMock())
+
+        self.assertEqual(mock_future.result.call_count, 2)
 
 
 if __name__ == "__main__":

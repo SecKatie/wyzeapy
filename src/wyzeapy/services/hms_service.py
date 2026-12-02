@@ -26,7 +26,8 @@ class HMSService(BaseService):
     def __init__(self, auth_lib: WyzeAuthLib):
         super().__init__(auth_lib)
 
-        self._hms_id = None
+        self._hms_id: Optional[str] = None
+        self._hms_id_looked_up = False
 
     @classmethod
     async def create(cls, auth_lib: WyzeAuthLib):
@@ -40,9 +41,16 @@ class HMSService(BaseService):
         return self._hms_id
 
     @property
-    async def has_hms(self):
-        if self._hms_id is None:
-            self._hms_id = self.hms_id
+    async def has_hms(self) -> bool:
+        """Whether the account has a Wyze Home Monitoring system.
+
+        This is an awaitable property: use ``await service.has_hms``. A bare
+        ``if service.has_hms:`` tests a coroutine and is always true. If the
+        HMS id has not been looked up yet (the service was constructed
+        directly instead of through :meth:`create`), it is fetched first.
+        """
+        if self._hms_id is None and not self._hms_id_looked_up:
+            await self._get_hms_id()
 
         return self._hms_id is not None
 
@@ -77,6 +85,7 @@ class HMSService(BaseService):
 
         response = await self._get_plan_binding_list_by_user()
         hms_subs = response["data"]
+        self._hms_id_looked_up = True
 
         if len(hms_subs) >= 1:
             for sub in hms_subs:

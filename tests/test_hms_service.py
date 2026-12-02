@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 from wyzeapy.services.hms_service import HMSService, HMSMode
 from wyzeapy.wyze_auth_lib import WyzeAuthLib
 
@@ -94,6 +94,46 @@ class TestHMSService(unittest.IsolatedAsyncioTestCase):
         hms_id = await self.hms_service._get_hms_id()
         self.assertEqual(hms_id, "found_hms_id")
         self.assertEqual(self.hms_service._hms_id, "found_hms_id")
+
+
+class TestHMSServiceHasHms(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.hms_service = HMSService(MagicMock(spec=WyzeAuthLib))
+        self.mock_get_plan_binding_list_by_user = AsyncMock()
+        self.hms_service._get_plan_binding_list_by_user = (
+            self.mock_get_plan_binding_list_by_user
+        )
+
+    async def test_has_hms_looks_up_id_when_not_fetched(self):
+        self.mock_get_plan_binding_list_by_user.return_value = {
+            "data": [{"deviceList": [{"device_id": "found_hms_id"}]}]
+        }
+
+        self.assertTrue(await self.hms_service.has_hms)
+        self.assertEqual(self.hms_service.hms_id, "found_hms_id")
+        self.mock_get_plan_binding_list_by_user.assert_awaited_once()
+
+    async def test_has_hms_false_without_hms_and_does_not_refetch(self):
+        self.mock_get_plan_binding_list_by_user.return_value = {"data": []}
+
+        self.assertFalse(await self.hms_service.has_hms)
+        self.assertFalse(await self.hms_service.has_hms)
+        self.mock_get_plan_binding_list_by_user.assert_awaited_once()
+
+    async def test_has_hms_with_known_id_skips_lookup(self):
+        self.hms_service._hms_id = "known_hms_id"
+
+        self.assertTrue(await self.hms_service.has_hms)
+        self.mock_get_plan_binding_list_by_user.assert_not_awaited()
+
+    async def test_has_hms_after_create_without_hms_skips_lookup(self):
+        mock_lookup = AsyncMock(return_value={"data": []})
+        with patch.object(HMSService, "_get_plan_binding_list_by_user", mock_lookup):
+            hms_service = await HMSService.create(MagicMock(spec=WyzeAuthLib))
+
+            self.assertFalse(await hms_service.has_hms)
+
+        mock_lookup.assert_awaited_once()
 
 
 if __name__ == "__main__":

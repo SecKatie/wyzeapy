@@ -138,7 +138,9 @@ class CameraService(BaseService):
         ]
 
     def update_worker(self, loop):
-        while True:
+        # The worker can only schedule work on the loop that started it, so it
+        # exits once that loop closes instead of failing on every call.
+        while not loop.is_closed():
             if len(self._subscribers) < 1:
                 time.sleep(0.1)
             else:

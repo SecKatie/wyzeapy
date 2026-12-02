@@ -9,7 +9,7 @@ class TestDeviceUpdater(unittest.IsolatedAsyncioTestCase):
         self.mock_service = MagicMock()
         self.mock_device = MagicMock(spec=Device)
         self.mock_device.nickname = "TestDevice"
-        self.mock_device.callback_function = AsyncMock()
+        self.mock_device.callback_function = MagicMock()
 
     def test_init(self):
         updater = DeviceUpdater(self.mock_service, self.mock_device, 60)

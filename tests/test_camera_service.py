@@ -1,3 +1,4 @@
+import itertools
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 from wyzeapy.services.camera_service import CameraService, Camera
@@ -33,7 +34,7 @@ class TestCameraService(unittest.IsolatedAsyncioTestCase):
         self.camera_service._set_property_list = self.mock_set_property_list
         self.mock_set_toggle = AsyncMock()
         self.camera_service._set_toggle = self.mock_set_toggle
-        self.mock_get_updated_params = AsyncMock()
+        self.mock_get_updated_params = AsyncMock(return_value={})
         self.camera_service.get_updated_params = self.mock_get_updated_params
         self.mock_get_iot_prop_devicemgmt = AsyncMock()
         self.camera_service._get_iot_prop_devicemgmt = self.mock_get_iot_prop_devicemgmt
@@ -473,6 +474,15 @@ class TestCameraService(unittest.IsolatedAsyncioTestCase):
         # The callback should have been called at least once
         self.assertGreater(mock_callback.call_count, 0)
 
+    async def test_update_worker_exits_when_loop_is_closed(self):
+        closed_loop = asyncio.new_event_loop()
+        closed_loop.close()
+        self.camera_service._subscribers = [(self.test_camera, MagicMock())]
+
+        self.camera_service.update_worker(closed_loop)
+
+        self.mock_get_event_list.assert_not_called()
+
     async def test_update_worker_exceptions(self):
         mock_callback = MagicMock()
 
@@ -485,7 +495,9 @@ class TestCameraService(unittest.IsolatedAsyncioTestCase):
             ),
         ]
 
-        self.camera_service.update = AsyncMock(side_effect=exceptions_to_raise)
+        self.camera_service.update = AsyncMock(
+            side_effect=itertools.cycle(exceptions_to_raise)
+        )
         self.camera_service._get_event_list = AsyncMock(
             return_value={"data": {"event_list": []}}
         )
@@ -502,11 +514,8 @@ class TestCameraService(unittest.IsolatedAsyncioTestCase):
             # Give the worker a moment to run through exceptions
             await asyncio.sleep(0.3)
 
-            # Manually stop the thread for testing purposes
+            # Stop further update calls; the worker exits once the test's loop closes
             self.camera_service._subscribers = []
-            updater_thread = self.camera_service._updater_thread
-            assert updater_thread is not None
-            updater_thread.join(timeout=1)
 
             # Check that the update method was called at least the number of exceptions we set up
             self.assertGreaterEqual(

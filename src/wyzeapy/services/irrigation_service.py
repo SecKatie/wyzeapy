@@ -247,12 +247,12 @@ class Irrigation(Device):
     def __init__(self, dictionary: Dict[Any, Any]):
         super().__init__(dictionary)
 
-        # the below comes from the get_iot_prop call
-        self.RSSI: int = 0
-        self.IP: str = "192.168.1.100"
-        self.sn: str = "SN123456789"
+        # the below comes from the get_iot_prop call; None until Wyze reports it
+        self.RSSI: Any = None
+        self.IP: str | None = None
+        self.sn: str | None = None
         self.available: bool = False
-        self.ssid: str = "ssid"
+        self.ssid: str | None = None
         # the below comes from the device_info call
         self.zones: List[Zone] = []
 
@@ -264,10 +264,10 @@ class IrrigationService(BaseService):
         properties = (await self.get_iot_prop(irrigation))["data"]["props"]
 
         # Update device properties
-        irrigation.RSSI = properties.get("RSSI", -65)
-        irrigation.IP = properties.get("IP", "192.168.1.100")
-        irrigation.sn = properties.get("sn", "SN123456789")
-        irrigation.ssid = properties.get("ssid", "ssid")
+        irrigation.RSSI = properties.get("RSSI")
+        irrigation.IP = properties.get("IP")
+        irrigation.sn = properties.get("sn")
+        irrigation.ssid = properties.get("ssid")
         irrigation.available = (
             properties.get(IrrigationProps.IOT_STATE.value) == "connected"
         )
@@ -402,20 +402,20 @@ class IrrigationService(BaseService):
             )
             return {"running": False}
 
-        for schedule in response["data"]["schedules"]:
-            if schedule.get("schedule_state") != "running":
-                continue
-            zone_runs = schedule.get("zone_runs") or []
-            if not zone_runs:
-                return {"running": True}
-            zone_run = zone_runs[0]
-            return {
-                "running": True,
-                "zone_number": zone_run.get("zone_number"),
-                "zone_name": zone_run.get("zone_name"),
-            }
-
-        return {"running": False}
+        if not any(
+            schedule.get("schedule_state") == "running"
+            for schedule in response["data"]["schedules"]
+        ):
+            return {"running": False}
+        # Report the zone watering now, not the first zone in the schedule.
+        current_run = _parse_current_run(response)
+        if current_run is None:
+            return {"running": True}
+        return {
+            "running": True,
+            "zone_number": current_run.zone_number,
+            "zone_name": current_run.zone_name,
+        }
 
     async def get_current_run(
         self, device: Device, *, now_timestamp: int | None = None

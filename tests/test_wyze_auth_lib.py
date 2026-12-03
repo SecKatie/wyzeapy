@@ -9,6 +9,7 @@ from wyzeapy.wyze_auth_lib import (
     Token,
     TwoFactorAuthenticationEnabled,
     AccessTokenError,
+    LoginError,
     RateLimitError,
     RefreshTokenError,
     UnknownApiError,
@@ -750,6 +751,23 @@ class TestWyzeAuthLib(unittest.IsolatedAsyncioTestCase):
         auth_lib = WyzeAuthLib()
         with self.assertRaises(aiohttp.ContentTypeError):
             await auth_lib.delete("http://test.com", json={"key": "value"})
+
+    @patch("wyzeapy.wyze_auth_lib.ClientSession")
+    async def test_get_token_with_2fa_wrong_code(self, mock_session):
+        mock_response = AsyncMock()
+        mock_response.json.return_value = {"errorCode": 1004, "msg": "invalid code"}
+        mock_session.return_value.__aenter__.return_value.post.return_value = (
+            mock_response
+        )
+        token_callback = AsyncMock()
+        auth_lib = WyzeAuthLib(token_callback=token_callback)
+        auth_lib.two_factor_type = "TOTP"
+
+        with self.assertRaises(LoginError):
+            await auth_lib.get_token_with_2fa("000000")
+
+        self.assertIsNone(auth_lib.token)
+        token_callback.assert_not_awaited()
 
     @patch("wyzeapy.wyze_auth_lib.ClientSession")
     async def test_get_token_with_2fa_sms_success(self, mock_session):

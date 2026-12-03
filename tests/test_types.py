@@ -52,6 +52,7 @@ class TestTypes(unittest.TestCase):
         }
         device = Device(data)
         self.assertEqual(device.type, DeviceTypes.UNKNOWN)
+        self.assertEqual(repr(device), "<Device: DeviceTypes.UNKNOWN, DEF>")
 
     def test_sensor_init(self):
         data = {

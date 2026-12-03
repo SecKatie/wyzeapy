@@ -65,6 +65,8 @@ including authentication, device discovery, and automatic updates.
 
 _LOGGER = logging.getLogger(__name__)
 
+LOCAL_BULB_TIMEOUT = 5  # seconds
+
 
 class BaseService:
     """Base service class providing common functionality for all Wyze device services.
@@ -978,12 +980,15 @@ class BaseService:
         url = "http://%s:88/device_request" % bulb.ip
 
         try:
-            async with aiohttp.ClientSession() as session:
+            # A bulb at a stale IP never answers, so don't wait long for it.
+            async with aiohttp.ClientSession(
+                timeout=aiohttp.ClientTimeout(total=LOCAL_BULB_TIMEOUT)
+            ) as session:
                 async with session.post(url, data=payload_str) as response:
-                    print(await response.text())
-        except aiohttp.ClientConnectionError:
+                    _LOGGER.debug("Local bulb response: %s", await response.text())
+        except (aiohttp.ClientConnectionError, asyncio.TimeoutError):
             _LOGGER.warning(
-                "Failed to connect to bulb %s, reverting to cloud." % bulb.mac
+                "Failed to connect to bulb %s, using the cloud for now." % bulb.mac
             )
             await self._run_action_list(bulb, plist)
             bulb.cloud_fallback = True

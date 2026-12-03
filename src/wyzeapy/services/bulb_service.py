@@ -5,6 +5,7 @@
 #  katie@mulliken.net to receive a copy
 import logging
 import re
+import time
 from typing import Any, Dict, Optional, List
 
 from .base_service import BaseService
@@ -12,6 +13,10 @@ from ..types import Device, PropertyIDs, DeviceTypes
 from ..utils import create_pid_pair
 
 _LOGGER = logging.getLogger(__name__)
+
+# After a failed local command, use the cloud for this long before trying the
+# bulb directly again.
+LOCAL_CONTROL_RETRY_DELAY = 300  # seconds
 
 
 class Bulb(Device):
@@ -43,8 +48,8 @@ class Bulb(Device):
         """Encryption string"""
         self.on: bool = False
         """Variable that stores the on/off state of the bulb"""
-        self.cloud_fallback: bool = False
-        """Variable that stores the cloud fallback state of the bulb"""
+        self._local_retry_at: float = 0.0
+        self._color: Optional[str] = None
         self.color_mode: Optional[str] = None
         """Variable that stores the color mode of the bulb"""
         self.sun_match: bool = False
@@ -60,6 +65,19 @@ class Bulb(Device):
 
         if self.type is DeviceTypes.MESH_LIGHT or self.type is DeviceTypes.LIGHTSTRIP:
             self._color = "000000"
+
+    @property
+    def cloud_fallback(self) -> bool:
+        """Whether commands go through the cloud after local control failed.
+
+        Expires LOCAL_CONTROL_RETRY_DELAY seconds after it is set, or when
+        update() finds the bulb at a new IP address.
+        """
+        return time.time() < self._local_retry_at
+
+    @cloud_fallback.setter
+    def cloud_fallback(self, value: bool) -> None:
+        self._local_retry_at = time.time() + LOCAL_CONTROL_RETRY_DELAY if value else 0.0
 
     @property
     def brightness(self) -> int:
@@ -123,6 +141,11 @@ class BulbService(BaseService):
         # Get updated device_params
         async with BaseService._update_lock:
             bulb.device_params = await self.get_updated_params(bulb.mac)
+        ip = bulb.device_params.get("ip")
+        if ip and ip != bulb.ip:
+            # The bulb moved, for example after a DHCP change; try it locally.
+            bulb.ip = ip
+            bulb.cloud_fallback = False
 
         device_info = await self._get_property_list(bulb)
         for property_id, value in device_info:

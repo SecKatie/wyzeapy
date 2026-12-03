@@ -68,4 +68,3 @@ jobs:
           # git add/commit/push): web access, tests and ruff via uv, and read-only gh
           claude_args: |
             --allowedTools "WebFetch,WebSearch,Bash(uv sync),Bash(uv sync *),Bash(uv run pytest),Bash(uv run pytest *),Bash(uv run ruff check),Bash(uv run ruff check *),Bash(uv run ruff format),Bash(uv run ruff format *),Bash(gh pr view),Bash(gh pr view *),Bash(gh pr diff),Bash(gh pr diff *),Bash(gh pr checks),Bash(gh pr checks *),Bash(gh issue view *),Bash(gh issue list),Bash(gh issue list *),Bash(gh run view *),Bash(gh run list),Bash(gh run list *)"
-

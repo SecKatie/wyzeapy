@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 from heapq import heapify, heappush, heappop
 from typing import Any
 from math import ceil
-from ..exceptions import RefreshTokenError
+from ..exceptions import RateLimitError, RefreshTokenError
 from ..types import Device
 import logging
 import threading
@@ -67,6 +67,9 @@ class DeviceUpdater(object):
                 # The auth lib logs the rejection once and stops calling Wyze;
                 # a traceback here on every pass would only flood the log.
                 _LOGGER.debug("Skipping update until the user logs in again")
+            except RateLimitError:
+                # Logged once by the auth lib when the cooldown starts.
+                _LOGGER.debug("Skipping update while Wyze is rate limiting")
             except Exception:
                 _LOGGER.exception("Unknown error happened during updating device info")
             finally:

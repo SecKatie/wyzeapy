@@ -4,6 +4,7 @@
 #  the license with this file. If not, please write to:
 #  katie@mulliken.net to receive a copy
 import asyncio
+from email.utils import parsedate_to_datetime
 from functools import cache
 import logging
 from pathlib import Path
@@ -45,6 +46,30 @@ tracking, automatic refresh timing, and secure request methods in WyzeAuthLib.
 """
 
 _EXTRA_CA_BUNDLE = Path(__file__).with_name("wyze_api_ca.pem")
+
+# How long to stop calling the refresh endpoint after an HTTP 429, when Wyze
+# sends no usable Retry-After header, and the most a Retry-After can ask for.
+_DEFAULT_REFRESH_COOLDOWN = 15 * 60  # seconds
+_MAX_REFRESH_COOLDOWN = 24 * 60 * 60  # seconds
+
+
+def _retry_after_seconds(value: Optional[str]) -> float:
+    """Return the cooldown a Retry-After header asks for, in seconds.
+
+    The header is either a number of seconds or an HTTP date. A missing or
+    unreadable header gives the default; the result is capped at a day.
+    """
+    if value is None:
+        return _DEFAULT_REFRESH_COOLDOWN
+    try:
+        seconds = float(value)
+    except ValueError:
+        try:
+            seconds = parsedate_to_datetime(value).timestamp() - time.time()
+        except (TypeError, ValueError):
+            return _DEFAULT_REFRESH_COOLDOWN
+    return min(max(seconds, 0.0), _MAX_REFRESH_COOLDOWN)
+
 
 # Response codes from the refresh endpoint that mean the refresh token is no
 # longer usable. Retrying with the same token cannot succeed.
@@ -189,6 +214,8 @@ class WyzeAuthLib:
         self.verification_id = ""
         self.two_factor_type = None
         self.refresh_lock = asyncio.Lock()
+        # Unix time before which refresh() won't call Wyze, after an HTTP 429.
+        self._refresh_retry_at = 0.0
         self.token_callback: Optional[Callable[[Token], Awaitable[None]]] = (
             token_callback
         )
@@ -419,14 +446,23 @@ class WyzeAuthLib:
         without contacting Wyze. Retrying a rejected token cannot succeed and
         gets the caller's IP rate limited.
 
+        After an HTTP 429, refresh() raises RateLimitError without contacting
+        Wyze until the Retry-After delay passes, or 15 minutes without one.
+
         Raises:
             RefreshTokenError: If Wyze rejected the refresh token, now or before.
-            RateLimitError: When Wyze answers with HTTP 429.
+            RateLimitError: When Wyze answers with HTTP 429, or during the
+                cooldown that follows.
             UnknownApiError: For other errors during refresh.
         """
         token = self.require_token()
         if token.rejected:
             raise RefreshTokenError("Wyze rejected the refresh token; log in again")
+        remaining = self._refresh_retry_at - time.time()
+        if remaining > 0:
+            raise RateLimitError(
+                f"Wyze is rate limiting token refreshes; retrying in {remaining:.0f}s"
+            )
 
         payload = {
             "phone_id": PHONE_ID,
@@ -450,6 +486,11 @@ class WyzeAuthLib:
                 json=payload,
             )
             if response.status == 429:
+                delay = _retry_after_seconds(response.headers.get("Retry-After"))
+                self._refresh_retry_at = time.time() + delay
+                _LOGGER.warning(
+                    "Wyze is rate limiting token refreshes; retrying in %.0fs", delay
+                )
                 raise RateLimitError("Wyze is rate limiting token refreshes")
             response_json = await response.json()
 

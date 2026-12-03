@@ -249,9 +249,12 @@ class TestWyzeAuthLib(unittest.IsolatedAsyncioTestCase):
         mock_token_callback.assert_called_once_with(auth_lib.token)
         mock_check_for_errors_standard.assert_called_once()
 
-    def _mock_refresh_response(self, mock_session, response_json, status=200):
+    def _mock_refresh_response(
+        self, mock_session, response_json, status=200, headers=None
+    ):
         mock_response = AsyncMock()
         mock_response.status = status
+        mock_response.headers = headers or {}
         mock_response.json.return_value = response_json
         post = mock_session.return_value.__aenter__.return_value.post
         post.return_value = mock_response
@@ -369,6 +372,50 @@ class TestWyzeAuthLib(unittest.IsolatedAsyncioTestCase):
         # A 429 says nothing about the token, so it stays usable.
         self.assertFalse(mock_token.rejected)
         auth_failure_callback.assert_not_awaited()
+
+    def _rate_limited_auth_lib(self, mock_session, headers=None):
+        post = self._mock_refresh_response(
+            mock_session, {}, status=429, headers=headers
+        )
+        token = Token("old_access", "old_refresh", refresh_time=time.time() - 100)
+        return WyzeAuthLib(token=token), post
+
+    @patch("wyzeapy.wyze_auth_lib.time.time", return_value=1_000_000.0)
+    @patch("wyzeapy.wyze_auth_lib.ClientSession")
+    async def test_refresh_rate_limit_cooldown(self, mock_session, mock_time):
+        cases = [
+            ({}, 900),  # No header: wait 15 minutes.
+            ({"Retry-After": "120"}, 120),
+            ({"Retry-After": "Mon, 12 Jan 1970 14:46:40 GMT"}, 3600),
+            ({"Retry-After": "604800"}, 86400),  # Capped at a day.
+            ({"Retry-After": "soon"}, 900),
+        ]
+        for headers, expected in cases:
+            with self.subTest(headers=headers):
+                auth_lib, _ = self._rate_limited_auth_lib(mock_session, headers)
+                with self.assertRaises(RateLimitError):
+                    await auth_lib.refresh()
+                self.assertEqual(auth_lib._refresh_retry_at, 1_000_000.0 + expected)
+
+    @patch("wyzeapy.wyze_auth_lib.ClientSession")
+    async def test_refresh_waits_out_rate_limit_cooldown(self, mock_session):
+        auth_lib, post = self._rate_limited_auth_lib(
+            mock_session, {"Retry-After": "60"}
+        )
+        with self.assertRaises(RateLimitError):
+            await auth_lib.refresh()
+        self.assertEqual(post.call_count, 1)
+
+        # During the cooldown refresh() fails without calling Wyze.
+        with self.assertRaises(RateLimitError):
+            await auth_lib.refresh()
+        self.assertEqual(post.call_count, 1)
+
+        # Once it passes, refresh() calls Wyze again.
+        with patch("wyzeapy.wyze_auth_lib.time.time", return_value=time.time() + 61):
+            with self.assertRaises(RateLimitError):
+                await auth_lib.refresh()
+        self.assertEqual(post.call_count, 2)
 
     @patch("wyzeapy.wyze_auth_lib.ClientSession")
     async def test_refresh_reads_body_before_session_closes(self, mock_session):

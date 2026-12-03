@@ -148,7 +148,7 @@ class Wyzeapy:
         * `Token`: The authenticated user token object
         """
 
-        _LOGGER.debug(f"Verification Code: {verification_code}")
+        _LOGGER.debug("Completing login with a 2FA verification code")
 
         await self._auth_lib.get_token_with_2fa(verification_code)
         self._service = BaseService(self._auth_lib)

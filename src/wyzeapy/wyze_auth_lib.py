@@ -10,7 +10,7 @@ import logging
 from pathlib import Path
 import ssl
 import time
-from typing import Dict, Any, Awaitable, Callable, Optional
+from typing import Dict, Any, Awaitable, Callable, Mapping, Optional
 
 import certifi
 from aiohttp import TCPConnector, ClientSession, ContentTypeError
@@ -69,6 +69,20 @@ def _retry_after_seconds(value: Optional[str]) -> float:
         except (TypeError, ValueError):
             return _DEFAULT_REFRESH_COOLDOWN
     return min(max(seconds, 0.0), _MAX_REFRESH_COOLDOWN)
+
+
+def _redact(value: Any, fields: set[str], replacement: str) -> Any:
+    """Copy value, replacing anything under a key in fields at any depth."""
+    if isinstance(value, Mapping):
+        return {
+            key: replacement
+            if isinstance(key, str) and key.lower() in fields
+            else _redact(item, fields, replacement)
+            for key, item in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [_redact(item, fields, replacement) for item in value]
+    return value
 
 
 # Response codes from the refresh endpoint that mean the refresh token is no
@@ -171,12 +185,23 @@ class Token:
 
 class WyzeAuthLib:
     token: Optional[Token] = None
+    # Matched case-insensitively against keys at any depth.
     SANITIZE_FIELDS = [
         "email",
         "password",
         "access_token",
         "accessToken",
         "refresh_token",
+        "Authorization",
+        "apikey",
+        "keyid",
+        "verification_code",
+        "verification_id",
+        "sessionId",
+        "sms_session_id",
+        "mfa_details",
+        "token",  # Lock BLE token
+        "enr",  # Bulb local control key
         "lat",
         "lon",
         "address",
@@ -328,7 +353,9 @@ class WyzeAuthLib:
         )
 
         if response_json.get("errorCode") is not None:
-            _LOGGER.error(f"Unable to login with response from Wyze: {response_json}")
+            _LOGGER.error(
+                f"Unable to login with response from Wyze: {self.sanitize(response_json)}"
+            )
             if response_json["errorCode"] == 1000:
                 raise AccessTokenError
             raise UnknownApiError(response_json)
@@ -525,19 +552,16 @@ class WyzeAuthLib:
             _LOGGER.exception("Auth failure callback raised")
 
     def sanitize(self, data):
-        """Recursively sanitize sensitive fields in dicts for safe logging.
+        """Return a copy of data with sensitive fields redacted, for logging.
+
+        Keys in SANITIZE_FIELDS are matched case-insensitively inside nested
+        dicts and lists. The input is not modified.
 
         Args:
-            data: The dict to sanitize; returned sanitized copy.
+            data: The value to sanitize, usually a dict.
         """
-        if data and type(data) is dict:
-            # value is unused, but it prevents us from having to split the tuple to check against SANITIZE_FIELDS
-            for key, value in data.items():
-                if type(value) is dict:
-                    data[key] = self.sanitize(value)
-                if key in self.SANITIZE_FIELDS:
-                    data[key] = self.SANITIZE_STRING
-        return data
+        fields = {field.lower() for field in self.SANITIZE_FIELDS}
+        return _redact(data, fields, self.SANITIZE_STRING)
 
     async def post(self, url, json=None, headers=None, data=None) -> Dict[Any, Any]:
         """Send an HTTP POST request with sanitized logging.
@@ -553,7 +577,6 @@ class WyzeAuthLib:
         """
         async with _create_client_session() as _session:
             response = await _session.post(url, json=json, headers=headers, data=data)
-            # Relocated these below as the sanitization seems to modify the data before it goes to the post.
             _LOGGER.debug("Request:")
             _LOGGER.debug(f"url: {url}")
             _LOGGER.debug(f"json: {self.sanitize(json)}")
@@ -574,7 +597,6 @@ class WyzeAuthLib:
         """
         async with _create_client_session() as _session:
             response = await _session.put(url, json=json, headers=headers, data=data)
-            # Relocated these below as the sanitization seems to modify the data before it goes to the post.
             _LOGGER.debug("Request:")
             _LOGGER.debug(f"url: {url}")
             _LOGGER.debug(f"json: {self.sanitize(json)}")
@@ -601,7 +623,6 @@ class WyzeAuthLib:
         """
         async with _create_client_session() as _session:
             response = await _session.get(url, params=params, headers=headers)
-            # Relocated these below as the sanitization seems to modify the data before it goes to the post.
             _LOGGER.debug("Request:")
             _LOGGER.debug(f"url: {url}")
             _LOGGER.debug(f"headers: {self.sanitize(headers)}")
@@ -623,7 +644,6 @@ class WyzeAuthLib:
             response = await _session.patch(
                 url, headers=headers, params=params, json=json
             )
-            # Relocated these below as the sanitization seems to modify the data before it goes to the post.
             _LOGGER.debug("Request:")
             _LOGGER.debug(f"url: {url}")
             _LOGGER.debug(f"json: {self.sanitize(json)}")
@@ -650,7 +670,6 @@ class WyzeAuthLib:
         """
         async with _create_client_session() as _session:
             response = await _session.delete(url, headers=headers, json=json)
-            # Relocated these below as the sanitization seems to modify the data before it goes to the post.
             _LOGGER.debug("Request:")
             _LOGGER.debug(f"url: {url}")
             _LOGGER.debug(f"json: {self.sanitize(json)}")

@@ -1,3 +1,4 @@
+from copy import deepcopy
 from hashlib import sha256
 import ssl
 import threading
@@ -552,6 +553,59 @@ class TestWyzeAuthLib(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sanitized_data["nested"]["non_sensitive"], "value")
         self.assertEqual(sanitized_data["non_sensitive_top"], "another_value")
 
+    def test_sanitize_redacts_headers_and_lists_without_modifying_input(self):
+        auth_lib = WyzeAuthLib()
+        hidden = auth_lib.SANITIZE_STRING
+        data = {
+            "authorization": "hms-token",
+            "keyid": "key-id",
+            "apikey": "api-key",
+            "data": {
+                "device_list": [
+                    {"mac": "AA", "device_params": {"enr": "bulb-key", "ip": "1.2"}},
+                    {"mac": "BB", "token": {"token": "lock-ble-token"}},
+                ]
+            },
+        }
+        original = deepcopy(data)
+
+        sanitized = auth_lib.sanitize(data)
+
+        self.assertEqual(data, original)
+        self.assertEqual(sanitized["authorization"], hidden)
+        self.assertEqual(sanitized["keyid"], hidden)
+        self.assertEqual(sanitized["apikey"], hidden)
+        bulb, lock = sanitized["data"]["device_list"]
+        self.assertEqual(bulb["device_params"], {"enr": hidden, "ip": "1.2"})
+        self.assertEqual(lock, {"mac": "BB", "token": hidden})
+
+    @patch("wyzeapy.wyze_auth_lib.ClientSession")
+    async def test_request_debug_logs_leave_out_secrets(self, mock_session):
+        mock_response = AsyncMock()
+        mock_response.json.return_value = {
+            "data": {"device_list": [{"device_params": {"enr": "bulb-key"}}]}
+        }
+        session = mock_session.return_value.__aenter__.return_value
+        session.get.return_value = mock_response
+        session.post.return_value = mock_response
+        auth_lib = WyzeAuthLib()
+        headers = {"Authorization": "hms-token"}
+
+        with self.assertLogs("wyzeapy.wyze_auth_lib", level="DEBUG") as logs:
+            await auth_lib.get("https://example.com", headers=headers)
+            await auth_lib.post(
+                "https://example.com",
+                json={"access_token": "access-secret", "nonce": 1},
+                headers={"keyid": "key-id", "apikey": "api-key"},
+            )
+
+        output = "\n".join(logs.output)
+        for secret in ("hms-token", "bulb-key", "access-secret", "key-id", "api-key"):
+            self.assertNotIn(secret, output)
+        self.assertIn("nonce", output)
+        # The caller's headers are left alone.
+        self.assertEqual(headers, {"Authorization": "hms-token"})
+
     @patch("wyzeapy.wyze_auth_lib.ClientSession")
     async def test_post_success(self, mock_session):
         mock_response = AsyncMock()
@@ -741,6 +795,7 @@ class TestWyzeAuthLib(unittest.IsolatedAsyncioTestCase):
         token = await auth_lib.get_token_with_2fa("123456")
 
         self.assertIsInstance(token, Token)
-        self.assertEqual(token.access_token, auth_lib.SANITIZE_STRING)
-        self.assertEqual(token.refresh_token, auth_lib.SANITIZE_STRING)
+        # Logging the response must not redact the token that gets saved.
+        self.assertEqual(token.access_token, "verified_access_token")
+        self.assertEqual(token.refresh_token, "verified_refresh_token")
         mock_token_callback.assert_called_once_with(token)

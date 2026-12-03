@@ -92,7 +92,9 @@ class SensorService(BaseService):
         ]
 
     def update_worker(self, loop):
-        while True:
+        # The worker can only schedule work on the loop that started it, so it
+        # exits once that loop closes instead of failing on every call.
+        while not loop.is_closed():
             for sensor, callback in self._subscribers:
                 _LOGGER.debug(f"Providing update for {sensor.nickname}")
                 try:
@@ -101,19 +103,22 @@ class SensorService(BaseService):
                             self.update(sensor), loop
                         ).result()
                     )
-                except RefreshTokenError:
-                    # Logged once by the auth lib; skip until the user logs in.
-                    _LOGGER.debug("Skipping update until the user logs in again")
+                except (RefreshTokenError, RateLimitError):
+                    # Logged once by the auth lib; skip until it clears.
+                    _LOGGER.debug("Skipping update until Wyze accepts requests")
                 except UnknownApiError as e:
                     _LOGGER.warning(
                         f"The update method detected an UnknownApiError: {e}"
                     )
-                except (AccessTokenError, RateLimitError) as e:
+                except AccessTokenError as e:
                     _LOGGER.warning(f"The update method failed to authenticate: {e}")
                 except ClientOSError as e:
                     _LOGGER.error(f"A network error was detected: {e}")
                 except ContentTypeError as e:
                     _LOGGER.error(f"Server returned unexpected ContentType: {e}")
+                except Exception:
+                    # Anything else, such as a timeout, must not end the worker.
+                    _LOGGER.exception("Unexpected error updating a sensor")
 
             time.sleep(self._worker_loop_interval)
 

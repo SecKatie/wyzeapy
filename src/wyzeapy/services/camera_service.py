@@ -155,18 +155,21 @@ class CameraService(BaseService):
                     ).result()
                     raw_events = response["data"]["event_list"]
                     latest_events = [Event(raw_event) for raw_event in raw_events]
-                except RefreshTokenError:
-                    # Logged once by the auth lib; skip until the user logs in.
-                    _LOGGER.debug("Skipping event list until the user logs in again")
+                except (RefreshTokenError, RateLimitError):
+                    # Logged once by the auth lib; skip until it clears.
+                    _LOGGER.debug("Skipping event list until Wyze accepts requests")
                     latest_events = []
                 except (
                     UnknownApiError,
                     AccessTokenError,
-                    RateLimitError,
                     ClientOSError,
                     ContentTypeError,
                 ) as e:
                     _LOGGER.error(f"Failed to fetch shared event list: {e}")
+                    latest_events = []
+                except Exception:
+                    # Anything else, such as a timeout, must not end the worker.
+                    _LOGGER.exception("Unexpected error fetching the event list")
                     latest_events = []
 
                 for camera, callback in self._subscribers:
@@ -176,13 +179,13 @@ class CameraService(BaseService):
                                 self.update(camera, latest_events), loop
                             ).result()
                         )
-                    except RefreshTokenError:
-                        _LOGGER.debug("Skipping update until the user logs in again")
+                    except (RefreshTokenError, RateLimitError):
+                        _LOGGER.debug("Skipping update until Wyze accepts requests")
                     except UnknownApiError as e:
                         _LOGGER.warning(
                             f"The update method detected an UnknownApiError: {e}"
                         )
-                    except (AccessTokenError, RateLimitError) as e:
+                    except AccessTokenError as e:
                         _LOGGER.warning(
                             f"The update method failed to authenticate: {e}"
                         )
@@ -190,6 +193,9 @@ class CameraService(BaseService):
                         _LOGGER.error(f"A network error was detected: {e}")
                     except ContentTypeError as e:
                         _LOGGER.error(f"Server returned unexpected ContentType: {e}")
+                    except Exception:
+                        # Anything else, such as a timeout, must not end the worker.
+                        _LOGGER.exception("Unexpected error updating a camera")
 
                 time.sleep(self._worker_loop_interval)
 

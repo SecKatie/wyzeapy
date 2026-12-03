@@ -11,7 +11,7 @@ from wyzeapy.types import (
 from wyzeapy.wyze_auth_lib import WyzeAuthLib
 import asyncio
 from wyzeapy.exceptions import RateLimitError, RefreshTokenError, UnknownApiError
-from aiohttp import ClientOSError, ContentTypeError
+from aiohttp import ClientOSError, ContentTypeError, ServerDisconnectedError
 
 
 class TestCameraService(unittest.IsolatedAsyncioTestCase):
@@ -509,6 +509,37 @@ class TestCameraService(unittest.IsolatedAsyncioTestCase):
                 "wyzeapy.services.camera_service.time.sleep",
                 side_effect=[None, RuntimeError("stop loop")],
             ),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "stop loop"):
+                self.camera_service.update_worker(loop)
+
+        self.assertEqual(mock_future.result.call_count, 4)
+
+    def test_update_worker_survives_unexpected_errors(self):
+        self.camera_service._subscribers = [(self.test_camera, MagicMock())]
+        self.camera_service._get_event_list = MagicMock(return_value="unused")
+        self.camera_service.update = MagicMock(return_value="unused")
+        loop = MagicMock()
+        loop.is_closed.return_value = False
+
+        mock_future = MagicMock()
+        mock_future.result.side_effect = [
+            asyncio.TimeoutError(),
+            ServerDisconnectedError(),
+            asyncio.TimeoutError(),
+            ServerDisconnectedError(),
+        ]
+
+        with (
+            patch(
+                "wyzeapy.services.camera_service.asyncio.run_coroutine_threadsafe",
+                return_value=mock_future,
+            ),
+            patch(
+                "wyzeapy.services.camera_service.time.sleep",
+                side_effect=[None, RuntimeError("stop loop")],
+            ),
+            self.assertLogs("wyzeapy.services.camera_service", level="ERROR"),
         ):
             with self.assertRaisesRegex(RuntimeError, "stop loop"):
                 self.camera_service.update_worker(loop)

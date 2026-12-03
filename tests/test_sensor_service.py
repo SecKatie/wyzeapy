@@ -1,5 +1,7 @@
+import asyncio
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
+from aiohttp import ServerDisconnectedError
 from wyzeapy.exceptions import RateLimitError, RefreshTokenError
 from wyzeapy.services.sensor_service import SensorService, Sensor
 from wyzeapy.types import DeviceTypes
@@ -224,7 +226,7 @@ class TestSensorService(unittest.IsolatedAsyncioTestCase):
             ) as mock_sleep,
         ):
             with self.assertRaises(RuntimeError):
-                self.sensor_service.update_worker(loop=MagicMock())
+                self.sensor_service.update_worker(loop=self._open_loop())
 
         self.assertEqual(mock_sleep.call_count, 3)
         mock_sleep.assert_called_with(self.sensor_service._worker_loop_interval)
@@ -251,9 +253,53 @@ class TestSensorService(unittest.IsolatedAsyncioTestCase):
         ):
             # Only the sentinel stops the loop; the auth errors are handled.
             with self.assertRaisesRegex(RuntimeError, "stop loop"):
-                self.sensor_service.update_worker(loop=MagicMock())
+                self.sensor_service.update_worker(loop=self._open_loop())
 
         self.assertEqual(mock_future.result.call_count, 2)
+
+    def test_update_worker_survives_unexpected_errors(self):
+        self.sensor_service._subscribers = [(self.motion_sensor, MagicMock())]
+        self.sensor_service.update = MagicMock(return_value="unused")
+
+        mock_future = MagicMock()
+        mock_future.result.side_effect = [
+            asyncio.TimeoutError(),
+            ServerDisconnectedError(),
+        ]
+
+        with (
+            patch(
+                "wyzeapy.services.sensor_service.asyncio.run_coroutine_threadsafe",
+                return_value=mock_future,
+            ),
+            patch(
+                "wyzeapy.services.sensor_service.time.sleep",
+                side_effect=[None, RuntimeError("stop loop")],
+            ),
+            self.assertLogs("wyzeapy.services.sensor_service", level="ERROR"),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "stop loop"):
+                self.sensor_service.update_worker(loop=self._open_loop())
+
+        self.assertEqual(mock_future.result.call_count, 2)
+
+    def test_update_worker_exits_when_loop_is_closed(self):
+        self.sensor_service._subscribers = [(self.motion_sensor, MagicMock())]
+        closed_loop = MagicMock()
+        closed_loop.is_closed.return_value = True
+
+        with patch(
+            "wyzeapy.services.sensor_service.asyncio.run_coroutine_threadsafe"
+        ) as mock_run:
+            self.sensor_service.update_worker(closed_loop)
+
+        mock_run.assert_not_called()
+
+    @staticmethod
+    def _open_loop():
+        loop = MagicMock()
+        loop.is_closed.return_value = False
+        return loop
 
 
 if __name__ == "__main__":

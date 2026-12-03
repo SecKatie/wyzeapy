@@ -1,6 +1,6 @@
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
-from wyzeapy.exceptions import RefreshTokenError
+from wyzeapy.exceptions import RateLimitError, RefreshTokenError
 from wyzeapy.services.update_manager import DeviceUpdater, UpdateManager, MAX_SLOTS
 from wyzeapy.types import Device
 
@@ -40,6 +40,18 @@ class TestDeviceUpdater(unittest.IsolatedAsyncioTestCase):
     async def test_update_rejected_refresh_token_logs_no_traceback(self):
         updater = DeviceUpdater(self.mock_service, self.mock_device, 60)
         self.mock_service.update = AsyncMock(side_effect=RefreshTokenError("2002"))
+        mock_mutex = MagicMock()
+
+        with self.assertNoLogs("wyzeapy.services.update_manager", level="ERROR"):
+            await updater.update(mock_mutex)
+
+        self.mock_device.callback_function.assert_not_called()
+        mock_mutex.release.assert_called_once()
+        self.assertEqual(updater.update_in, 60)
+
+    async def test_update_rate_limited_logs_no_traceback(self):
+        updater = DeviceUpdater(self.mock_service, self.mock_device, 60)
+        self.mock_service.update = AsyncMock(side_effect=RateLimitError("429"))
         mock_mutex = MagicMock()
 
         with self.assertNoLogs("wyzeapy.services.update_manager", level="ERROR"):

@@ -97,6 +97,18 @@ async def test_login_with_2fa(mock_auth_lib):
 
 
 @pytest.mark.asyncio
+async def test_login_with_2fa_does_not_log_the_code(mock_auth_lib, caplog):
+    wyze = await Wyzeapy.create()
+    wyze._auth_lib = mock_auth_lib
+    mock_auth_lib.get_token_with_2fa = AsyncMock()
+
+    with caplog.at_level("DEBUG", logger="wyzeapy"):
+        await wyze.login_with_2fa("654321")
+
+    assert "654321" not in caplog.text
+
+
+@pytest.mark.asyncio
 async def test_register_for_token_callback():
     wyze = await Wyzeapy.create()
     mock_callback = MagicMock()

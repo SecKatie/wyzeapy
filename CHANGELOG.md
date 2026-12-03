@@ -9,6 +9,16 @@ All notable changes to this project will be documented in this file.
 See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## 0.9.1 - 2026-12-02
+
+### Bug Fixes
+
+* After an HTTP 429 on token refresh, wait for Wyze's Retry-After delay (capped at a day), or 15 minutes without one, before calling the refresh endpoint again (#418)
+* Log rate-limited update passes at debug level instead of a traceback for every device (#418)
+* Keep camera and sensor update workers running after unexpected errors such as timeouts, and stop the sensor worker once its event loop closes (#418)
+* Keep the update manager polling after every device is removed, and remove the right device when two compare equal (#417)
+
+- - -
 ## 0.9.0 - 2026-12-02
 
 ### Features

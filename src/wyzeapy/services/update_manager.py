@@ -1,6 +1,6 @@
 from asyncio import sleep
 from dataclasses import dataclass, field
-from heapq import heappush, heappop
+from heapq import heapify, heappush, heappop
 from typing import Any
 from math import ceil
 from ..exceptions import RefreshTokenError
@@ -36,6 +36,8 @@ class DeviceUpdater(object):
     service: Any = field(compare=False)
     update_in: int  # Countdown ticks until this device should be updated
     updates_per_interval: int = field(compare=False)
+    # Set by UpdateManager.del_updater so a removed updater is never re-queued.
+    removed: bool = field(compare=False)
 
     def __init__(self, service, device: Device, update_interval: int):
         """
@@ -48,6 +50,7 @@ class DeviceUpdater(object):
         self.device = device
         self.update_in = 0  # Always initialize at 0 so that we get the first update ASAP. The items will shift based on priority after this.
         self.updates_per_interval = ceil(INTERVAL / update_interval)
+        self.removed = False
 
     async def update(self, mutex: threading.Lock):
         # We only want to update if the update_in counter is zero
@@ -94,37 +97,33 @@ class UpdateManager:
     """
 
     updaters = []
-    removed_updaters = []
     mutex = threading.Lock()
 
-    def check_if_removed(self, updater: DeviceUpdater):
-        for item in self.removed_updaters:
-            if updater is item:
-                return True
-        return False
-
-    # This function should be called once every second
+    # Runs for the life of the event loop, one updater per second. It keeps
+    # running while the queue is empty, because start_update_manager only
+    # starts it once and devices can be registered again later.
     async def update_next(self):
-        # If there are no updaters in the queue we don't need to do anything
-        if len(self.updaters) == 0:
-            _LOGGER.debug("No devices to update in queue")
-            return
+        idle = False
         while True:
+            if not self.updaters:
+                if not idle:
+                    _LOGGER.debug("No devices to update in queue")
+                    idle = True
+                await sleep(1)
+                continue
+            idle = False
             # First we get the next updater off the queue
             updater = heappop(self.updaters)
-            # if the updater has been removed, pop the next and clear it from the removed updaters
-            if self.removed_updaters:
-                while self.check_if_removed(updater):
-                    self.removed_updaters.remove(updater)
-                    updater = heappop(self.updaters)
             # We then reduce the counter for all the other updaters
             self.tick_tock()
             # Then we update the target device
             await updater.update(
                 self.mutex
             )  # It will only update if it is time for it to update. Otherwise it just reduces its update_in counter.
-            # Then we put it back at the end of the queue. Or the front again if it wasn't ready to update
-            heappush(self.updaters, updater)
+            # Then we put it back at the end of the queue, or the front again if
+            # it wasn't ready to update. It may have been removed during the update.
+            if not updater.removed:
+                heappush(self.updaters, updater)
             await sleep(1)
 
     def filled_slots(self):
@@ -164,5 +163,9 @@ class UpdateManager:
         heappush(self.updaters, updater)
 
     def del_updater(self, updater: DeviceUpdater):
-        self.removed_updaters.append(updater)
+        # Match by identity: DeviceUpdater equality only compares update_in,
+        # so == would match other devices with the same countdown.
+        updater.removed = True
+        self.updaters[:] = [queued for queued in self.updaters if queued is not updater]
+        heapify(self.updaters)
         _LOGGER.debug("Removing device from update queue")

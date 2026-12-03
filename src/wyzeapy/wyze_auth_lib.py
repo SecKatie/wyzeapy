@@ -31,6 +31,7 @@ from .exceptions import (
     UnknownApiError,
     TwoFactorAuthenticationEnabled,
     AccessTokenError,
+    LoginError,
     RateLimitError,
     RefreshTokenError,
 )
@@ -445,6 +446,15 @@ class WyzeAuthLib:
         response_json = await self._post_login(
             "https://auth-prod.api.wyze.com/user/login", headers=headers, json=payload
         )
+
+        if not response_json.get("access_token") or not response_json.get(
+            "refresh_token"
+        ):
+            # Wyze answers a wrong or expired code without tokens.
+            _LOGGER.error(
+                f"Wyze rejected the 2FA code with response: {self.sanitize(response_json)}"
+            )
+            raise LoginError("Wyze rejected the verification code")
 
         token = Token(response_json["access_token"], response_json["refresh_token"])
         self.token = token

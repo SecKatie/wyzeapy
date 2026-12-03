@@ -76,7 +76,7 @@ class Device:
             return DeviceTypes.UNKNOWN
 
     def __repr__(self) -> str:
-        return "<Device: {}, {}>".format(DeviceTypes(self.product_type), self.mac)
+        return "<Device: {}, {}>".format(self.type, self.mac)
 
 
 class Sensor(Device):

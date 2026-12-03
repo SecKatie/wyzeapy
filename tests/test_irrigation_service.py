@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 from wyzeapy.services.irrigation_service import (
     Irrigation,
     IrrigationControllerInfo,
@@ -176,10 +176,10 @@ class TestIrrigationService(unittest.IsolatedAsyncioTestCase):
 
         updated_irrigation = await self.irrigation_service.update(self.test_irrigation)
         self.assertEqual(updated_irrigation.RSSI, "-65")
-        # Other properties should maintain their default values
-        self.assertEqual(updated_irrigation.IP, "192.168.1.100")
-        self.assertEqual(updated_irrigation.sn, "SN123456789")
-        self.assertEqual(updated_irrigation.ssid, "ssid")
+        # Properties Wyze left out stay unknown instead of made-up values
+        self.assertIsNone(updated_irrigation.IP)
+        self.assertIsNone(updated_irrigation.sn)
+        self.assertIsNone(updated_irrigation.ssid)
 
     async def test_start_zone(self):
         # Mock the _start_zone method
@@ -425,11 +425,11 @@ class TestIrrigation(unittest.TestCase):
         self.assertEqual(irrigation.nickname, "Backyard Sprinkler")
 
         # Test default values
-        self.assertEqual(irrigation.RSSI, 0)
-        self.assertEqual(irrigation.IP, "192.168.1.100")
-        self.assertEqual(irrigation.sn, "SN123456789")
+        self.assertIsNone(irrigation.RSSI)
+        self.assertIsNone(irrigation.IP)
+        self.assertIsNone(irrigation.sn)
         self.assertFalse(irrigation.available)
-        self.assertEqual(irrigation.ssid, "ssid")
+        self.assertIsNone(irrigation.ssid)
         self.assertEqual(len(irrigation.zones), 0)
 
     def test_irrigation_inheritance(self):
@@ -501,11 +501,11 @@ class TestIrrigationServiceEdgeCases(unittest.IsolatedAsyncioTestCase):
 
         updated_irrigation = await self.irrigation_service.update(self.test_irrigation)
 
-        # Verify default values are used
-        self.assertEqual(updated_irrigation.RSSI, -65)
-        self.assertEqual(updated_irrigation.IP, "192.168.1.100")
-        self.assertEqual(updated_irrigation.sn, "SN123456789")
-        self.assertEqual(updated_irrigation.ssid, "ssid")
+        # Missing properties are unknown, not placeholder values
+        self.assertIsNone(updated_irrigation.RSSI)
+        self.assertIsNone(updated_irrigation.IP)
+        self.assertIsNone(updated_irrigation.sn)
+        self.assertIsNone(updated_irrigation.ssid)
         self.assertFalse(
             updated_irrigation.available
         )  # iot_state missing, so not connected
@@ -593,7 +593,50 @@ class TestIrrigationServiceEdgeCases(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.test_irrigation.zones), 0)
         self.assertEqual(result, self.test_irrigation)
 
-    async def test_get_schedule_runs_running_schedule(self):
+    async def test_get_schedule_runs_reports_the_zone_watering_now(self):
+        self.irrigation_service._get_schedule_runs = AsyncMock(
+            return_value={
+                "data": {
+                    "schedules": [
+                        {
+                            "schedule_state": "running",
+                            "zone_runs": [
+                                {
+                                    "zone_number": 1,
+                                    "zone_name": "Front Yard",
+                                    "start_ts": 1000,
+                                    "end_ts": 1100,
+                                },
+                                {
+                                    "zone_number": 2,
+                                    "zone_name": "Side Yard",
+                                    "start_ts": 1100,
+                                    "end_ts": 1200,
+                                },
+                            ],
+                        }
+                    ]
+                }
+            }
+        )
+
+        with patch("wyzeapy.services.irrigation_service.time", return_value=1150):
+            result = await self.irrigation_service.get_schedule_runs(
+                self.test_irrigation
+            )
+        self.assertEqual(
+            result, {"running": True, "zone_number": 2, "zone_name": "Side Yard"}
+        )
+
+        # Between zones the schedule is running but no zone is watering.
+        with patch("wyzeapy.services.irrigation_service.time", return_value=1300):
+            result = await self.irrigation_service.get_schedule_runs(
+                self.test_irrigation
+            )
+        self.assertEqual(result, {"running": True})
+
+    @patch("wyzeapy.services.irrigation_service.time", return_value=1746376839)
+    async def test_get_schedule_runs_running_schedule(self, _mock_time):
         # Mock the _get_schedule_runs method
         self.irrigation_service._get_schedule_runs = AsyncMock()
         mock_response = {
@@ -806,7 +849,8 @@ class TestIrrigationServiceEdgeCases(unittest.IsolatedAsyncioTestCase):
             "No schedule data found in response for device IRRIG123", log.output[0]
         )
 
-    async def test_get_schedule_runs_multiple_schedules_running_first(self):
+    @patch("wyzeapy.services.irrigation_service.time", return_value=1746376839)
+    async def test_get_schedule_runs_multiple_schedules_running_first(self, _mock_time):
         # Mock the _get_schedule_runs method
         self.irrigation_service._get_schedule_runs = AsyncMock()
         mock_response = {
@@ -848,7 +892,10 @@ class TestIrrigationServiceEdgeCases(unittest.IsolatedAsyncioTestCase):
         expected_result = {"running": True, "zone_number": 2, "zone_name": "Side Yard"}
         self.assertEqual(result, expected_result)
 
-    async def test_get_schedule_runs_multiple_schedules_running_second(self):
+    @patch("wyzeapy.services.irrigation_service.time", return_value=1746376839)
+    async def test_get_schedule_runs_multiple_schedules_running_second(
+        self, _mock_time
+    ):
         # Mock the _get_schedule_runs method
         self.irrigation_service._get_schedule_runs = AsyncMock()
         mock_response = {

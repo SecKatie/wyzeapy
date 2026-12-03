@@ -9,6 +9,17 @@ All notable changes to this project will be documented in this file.
 See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## 0.9.3 - 2026-12-02
+
+### Bug Fixes
+
+* Keep Authorization headers, API keys, 2FA codes, lock BLE tokens and bulb local keys out of debug logs; `sanitize()` now matches keys case-insensitively, looks inside lists and returns a copy (#421)
+* Raise `LoginError` instead of `KeyError` when Wyze rejects a 2FA code (#422)
+* Pick up a bulb's new IP on update, retry local control 5 minutes after a failure instead of staying on the cloud until restart, and give up on an unreachable bulb after 5 seconds (#422)
+* Report the irrigation zone that is watering now from `get_schedule_runs`, and leave irrigation IP, serial, SSID and RSSI as `None` instead of placeholder values when Wyze omits them (#422)
+* Stop `Bulb.color` and `Device.__repr__` raising for plain bulbs and unknown device types (#422)
+
+- - -
 ## 0.9.2 - 2026-12-02
 
 0.9.1 was never published; its tag was used by a release that has since been deleted.

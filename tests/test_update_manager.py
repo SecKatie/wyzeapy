@@ -106,7 +106,6 @@ class TestUpdateManager(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         # Reset the class-level attributes before each test
         UpdateManager.updaters = []
-        UpdateManager.removed_updaters = []
         self.update_manager = UpdateManager()
         # For logging assertions
         import logging
@@ -114,20 +113,81 @@ class TestUpdateManager(unittest.IsolatedAsyncioTestCase):
         self.caplog = logging.getLogger("wyzeapy.services.update_manager")
         self.caplog.setLevel(logging.DEBUG)
 
-    def test_check_if_removed(self):
-        mock_updater1 = MagicMock()
-        mock_updater2 = MagicMock()
-        self.update_manager.removed_updaters.append(mock_updater1)
+    def make_updater(self):
+        service = MagicMock()
+        device = MagicMock()
+        service.update = AsyncMock(return_value=device)
+        return DeviceUpdater(service, device, 60)
 
-        self.assertTrue(self.update_manager.check_if_removed(mock_updater1))
-        self.assertFalse(self.update_manager.check_if_removed(mock_updater2))
+    async def run_passes(self, passes, between=None):
+        """Run update_next for a number of one-second passes, then stop it."""
+        calls = 0
 
-    @patch("asyncio.sleep", new_callable=AsyncMock)
-    async def test_update_next_no_updaters(self, mock_sleep):
+        async def fake_sleep(_):
+            nonlocal calls
+            calls += 1
+            if between is not None:
+                between(calls)
+            if calls >= passes:
+                raise StopAsyncIteration
+
+        with patch("wyzeapy.services.update_manager.sleep", side_effect=fake_sleep):
+            with self.assertRaises(StopAsyncIteration):
+                await self.update_manager.update_next()
+
+    async def test_update_next_no_updaters(self):
         with self.assertLogs("wyzeapy.services.update_manager", level="DEBUG") as cm:
-            await self.update_manager.update_next()
-            self.assertIn("No devices to update in queue", cm.output[0])
-        mock_sleep.assert_not_awaited()
+            await self.run_passes(3)
+        # Logged once when the queue empties, not on every idle pass.
+        self.assertEqual(
+            [line for line in cm.output if "No devices to update" in line],
+            ["DEBUG:wyzeapy.services.update_manager:No devices to update in queue"],
+        )
+
+    async def test_update_next_survives_removing_every_device(self):
+        first, second = self.make_updater(), self.make_updater()
+        self.update_manager.add_updater(first)
+        self.update_manager.add_updater(second)
+        self.update_manager.del_updater(first)
+        self.update_manager.del_updater(second)
+        later = self.make_updater()
+
+        def register_again(calls):
+            # A reload registers new devices after the old ones are removed.
+            if calls == 2:
+                self.update_manager.add_updater(later)
+
+        await self.run_passes(4, register_again)
+
+        later.service.update.assert_awaited_once()
+        first.service.update.assert_not_awaited()
+        second.service.update.assert_not_awaited()
+
+    def test_del_updater_removes_only_that_updater(self):
+        kept, removed = self.make_updater(), self.make_updater()
+        # Both have update_in == 0, so they compare equal.
+        self.assertEqual(kept, removed)
+        self.update_manager.add_updater(kept)
+        self.update_manager.add_updater(removed)
+
+        self.update_manager.del_updater(removed)
+
+        self.assertEqual(len(self.update_manager.updaters), 1)
+        self.assertIs(self.update_manager.updaters[0], kept)
+
+    async def test_updater_removed_during_its_update_is_not_requeued(self):
+        updater = self.make_updater()
+        self.update_manager.add_updater(updater)
+
+        async def update_then_unregister(device):
+            self.update_manager.del_updater(updater)
+            return device
+
+        updater.service.update = AsyncMock(side_effect=update_then_unregister)
+
+        await self.run_passes(1)
+
+        self.assertEqual(self.update_manager.updaters, [])
 
     def test_filled_slots(self):
         updater1 = DeviceUpdater(
@@ -210,3 +270,5 @@ class TestUpdateManager(unittest.IsolatedAsyncioTestCase):
         with self.assertLogs("wyzeapy.services.update_manager", level="DEBUG") as cm:
             self.update_manager.del_updater(updater)
             self.assertIn("Removing device from update queue", cm.output[0])
+        self.assertNotIn(updater, self.update_manager.updaters)
+        self.assertTrue(updater.removed)

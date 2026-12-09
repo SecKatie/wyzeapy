@@ -183,18 +183,19 @@ class BaseService:
 
         access_token = self._auth_lib.require_token().access_token
         params = {"nonce": str(int(time.time() * 1000))}
-
         signature = olive_create_signature(params, access_token)
         url = f"{WYZE_API_URL}/app/v4/platform/get_message_setting"
 
         headers = {
             "Accept-Encoding": "gzip",
+            "phone_system_type": PHONE_SYSTEM_TYPE,
             "app_version": APP_VERSION,
             "appid": OLIVE_APP_ID,
             "appinfo": APP_INFO,
             "Signature2": signature,
             "access_token": access_token,
             "phone_id": PHONE_ID,
+            "app_name": APP_NAME,
         }
 
         response_json = await self._auth_lib.get(url, headers=headers, params=params)

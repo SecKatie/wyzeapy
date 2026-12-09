@@ -274,15 +274,14 @@ class Wyzeapy:
         """
         Checks if push notifications are enabled for the account.
 
-        This property queries the user profile to determine the current
+        This property queries the get_message_setting endpoint to determine the current
         notification settings status.
 
         **Returns:**
         * `bool`: True if notifications are enabled, False otherwise
         """
 
-        response_json = await self._require_service().get_user_profile()
-        return response_json["data"]["notification"]
+        return await self._require_service().get_account_notification_status()
 
     async def enable_notifications(self):
         """Enables push notifications for the Wyze account.

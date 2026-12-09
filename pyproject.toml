@@ -25,7 +25,7 @@ dev = [
     "pytest>=7.0.0,<10.0.0",
     "pytest-asyncio>=0.23.0,<2.0.0",
     "coverage>=7.9.2",
-    "ty==1.0.0",
+    "ty==1.2.0",
 ]
 
 [tool.ty.environment]

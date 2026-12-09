@@ -173,30 +173,68 @@ class BaseService:
             BaseService._update_manager.del_updater(self._updater_dict[device])
             del self._updater_dict[device]
 
+    async def get_account_notification_status(self) -> bool:
+        """Get the account notification status.
+
+        :return: True if notifications are enabled, False otherwise.
+        """
+
+        await self._auth_lib.refresh_if_should()
+
+        access_token = self._auth_lib.require_token().access_token
+        params = {"nonce": str(int(time.time() * 1000))}
+        signature = olive_create_signature(params, access_token)
+        url = f"{WYZE_API_URL}/app/v4/platform/get_message_setting"
+
+        headers = {
+            "Accept-Encoding": "gzip",
+            "phone_system_type": PHONE_SYSTEM_TYPE,
+            "app_version": APP_VERSION,
+            "appid": OLIVE_APP_ID,
+            "appinfo": APP_INFO,
+            "Signature2": signature,
+            "access_token": access_token,
+            "phone_id": PHONE_ID,
+            "app_name": APP_NAME,
+        }
+
+        response_json = await self._auth_lib.get(url, headers=headers, params=params)
+
+        check_for_errors_iot(self, response_json)
+
+        return response_json["data"]["is_enabled_notification"]
+
     async def set_push_info(self, on: bool):
         """Set push info for the user.
 
         :param on: Whether to enable or disable push notifications.
         """
+
         await self._auth_lib.refresh_if_should()
 
-        url = f"{WYZE_API_URL}/app/user/set_push_info"
+        access_token = self._auth_lib.require_token().access_token
         payload = {
-            "phone_system_type": PHONE_SYSTEM_TYPE,
-            "app_version": APP_VERSION,
-            "app_ver": APP_VER,
-            "push_switch": "1" if on else "2",
-            "sc": SC,
-            "ts": int(time.time()),
-            "sv": SV,
-            "access_token": self._auth_lib.require_token().access_token,
-            "phone_id": PHONE_ID,
-            "app_name": APP_NAME,
+            "is_enabled_notification": on,
+            "nonce": str(int(time.time() * 1000)),
+            "off_until_timestamp": 0,
         }
 
-        response_json = await self._auth_lib.post(url, json=payload)
+        signature = olive_create_signature(json.dumps(payload), access_token)
+        url = f"{WYZE_API_URL}/app/v4/platform/set_message_setting"
 
-        check_for_errors_standard(self, response_json)
+        headers = {
+            "Accept-Encoding": "gzip",
+            "appversion": APP_VERSION,
+            "appid": OLIVE_APP_ID,
+            "appinfo": APP_INFO,
+            "Signature2": signature,
+            "access_token": access_token,
+            "phoneid": PHONE_ID,
+        }
+
+        response_json = await self._auth_lib.post(url, headers=headers, json=payload)
+
+        check_for_errors_iot(self, response_json)
 
     async def get_user_profile(self) -> Dict[Any, Any]:
         """Get user profile.

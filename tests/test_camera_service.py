@@ -10,7 +10,12 @@ from wyzeapy.types import (
 )
 from wyzeapy.wyze_auth_lib import WyzeAuthLib
 import asyncio
-from wyzeapy.exceptions import RateLimitError, RefreshTokenError, UnknownApiError
+from wyzeapy.exceptions import (
+    ActionNotSupported,
+    RateLimitError,
+    RefreshTokenError,
+    UnknownApiError,
+)
 from aiohttp import ClientOSError, ContentTypeError, ServerDisconnectedError
 
 
@@ -186,6 +191,16 @@ class TestCameraService(unittest.IsolatedAsyncioTestCase):
         self.mock_run_action_devicemgmt.assert_awaited_with(
             self.devicemgmt_camera, "power", "sleep"
         )
+
+    async def test_restart_legacy_camera(self):
+        await self.camera_service.restart(self.test_camera)
+        self.mock_run_action.assert_awaited_once_with(self.test_camera, "restart")
+
+    async def test_restart_devicemgmt_camera_is_not_supported(self):
+        with self.assertRaises(ActionNotSupported):
+            await self.camera_service.restart(self.devicemgmt_camera)
+        self.mock_run_action.assert_not_awaited()
+        self.mock_run_action_devicemgmt.assert_not_awaited()
 
     async def test_siren_control_legacy_camera(self):
         await self.camera_service.siren_on(self.test_camera)

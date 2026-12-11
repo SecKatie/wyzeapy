@@ -13,6 +13,7 @@ from aiohttp import ClientOSError, ContentTypeError
 
 from ..exceptions import (
     AccessTokenError,
+    ActionNotSupported,
     RateLimitError,
     RefreshTokenError,
     UnknownApiError,
@@ -223,6 +224,16 @@ class CameraService(BaseService):
             )  # Some camera models use a diffrent api
         else:
             await self._run_action(camera, "power_off")
+
+    async def restart(self, camera: Camera):
+        """Restart a camera, as the Wyze app's Restart Device does.
+
+        Unlike turn_off and turn_on, which only sleep and wake it, this reboots
+        the camera. The devicemgmt models have no known restart command.
+        """
+        if camera.product_model in DEVICEMGMT_API_MODELS:
+            raise ActionNotSupported(camera.product_model)
+        await self._run_action(camera, "restart")
 
     async def siren_on(self, camera: Camera):
         if camera.product_model in DEVICEMGMT_API_MODELS:

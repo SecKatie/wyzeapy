@@ -711,6 +711,20 @@ def devicemgmt_get_iot_props_list(model: str):
                     "properties": ["on", "signal-strength", "wifi-ssid"],
                 },
             ]
+        case "HL_BCP":  # Bulb Cam Pro (integrated light)
+            return [
+                {
+                    "iid": 1,
+                    "name": "iot-device",
+                    "properties": ["iot-state", "iot-power", "push-switch"],
+                },
+                {
+                    "iid": 2,
+                    "name": "camera",
+                    "properties": ["motion-detect-recording"],
+                },
+                {"iid": 4, "name": "floodlight", "properties": ["on"]},
+            ]
         case _:
             raise NotImplementedError(
                 f"No iot props for model ({model}) have been defined."

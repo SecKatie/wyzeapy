@@ -95,6 +95,18 @@ class TestCameraService(unittest.IsolatedAsyncioTestCase):
             }
         )
 
+        self.bulb_cam_pro = Camera(
+            {
+                "device_type": DeviceTypes.CAMERA.value,
+                "product_type": DeviceTypes.CAMERA.value,
+                "product_model": "HL_BCP",  # Wyze Bulb Cam Pro
+                "mac": "TEST_BCP",
+                "nickname": "Test Bulb Cam Pro",
+                "device_params": {"ip": "192.168.1.105"},
+                "raw_dict": {},
+            }
+        )
+
         self.bulb_cam = Camera(
             {
                 "device_type": DeviceTypes.CAMERA.value,
@@ -236,6 +248,18 @@ class TestCameraService(unittest.IsolatedAsyncioTestCase):
         await self.camera_service.floodlight_off(self.bcp_camera)
         self.mock_run_action_devicemgmt.assert_awaited_with(
             self.bcp_camera, "spotlight", "0"
+        )
+
+    async def test_floodlight_control_bulb_cam_pro(self):
+        """Bulb Cam Pro (HL_BCP) ignores the string "1"/"0"; it needs a boolean."""
+        await self.camera_service.floodlight_on(self.bulb_cam_pro)
+        self.mock_run_action_devicemgmt.assert_awaited_with(
+            self.bulb_cam_pro, "floodlight", True
+        )
+
+        await self.camera_service.floodlight_off(self.bulb_cam_pro)
+        self.mock_run_action_devicemgmt.assert_awaited_with(
+            self.bulb_cam_pro, "floodlight", False
         )
 
     async def test_floodlight_control_bulb_cam(self):

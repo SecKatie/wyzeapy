@@ -129,6 +129,11 @@ class TestPayloadFactory(unittest.TestCase):
         with self.assertRaises(NotImplementedError):
             devicemgmt_create_capabilities_payload("unsupported_type", "value")
 
+    def test_devicemgmt_get_iot_props_list_HL_BCP(self):
+        result = devicemgmt_get_iot_props_list("HL_BCP")
+        names = {cap["name"] for cap in result}
+        self.assertEqual(names, {"iot-device", "camera", "floodlight"})
+
     def test_devicemgmt_get_iot_props_list_LD_CFP(self):
         result = devicemgmt_get_iot_props_list("LD_CFP")
         self.assertIsInstance(result, list)

@@ -85,7 +85,12 @@ class Wyzeapy:
         return self
 
     async def login(
-        self, email, password, key_id, api_key, token: Optional[Token] = None
+        self,
+        email,
+        key_id,
+        api_key,
+        password: str | None = None,
+        token: Token | None = None,
     ):
         """
         Authenticates with the Wyze API and retrieves the user's access token.
@@ -96,9 +101,9 @@ class Wyzeapy:
 
         **Args:**
         * `email` (str): User's email address for Wyze account
-        * `password` (str): User's password for Wyze account
         * `key_id` (str): Key ID for third-party API access
         * `api_key` (str): API Key for third-party API access
+        * `password` (Optional[str], None): User's password for Wyze account. Only used if no valid token is provided. Defaults to None.
         * `token` (Optional[Token], optional): Existing token from a previous session. Defaults to None.
 
         **Raises:**
@@ -122,14 +127,15 @@ class Wyzeapy:
                 self.execute_token_callbacks,
                 auth_failure_callback=self.execute_auth_failure_callbacks,
             )
+            self._service = BaseService(self._auth_lib)
             if token:
                 # User token supplied, refresh on startup
                 await self._auth_lib.refresh()
             else:
-                await self._auth_lib.get_token_with_username_password(
+                token = await self._auth_lib.get_token_with_username_password(
                     email, password, key_id, api_key
                 )
-            self._service = BaseService(self._auth_lib)
+                return token
         except TwoFactorAuthenticationEnabled as error:
             raise error
 

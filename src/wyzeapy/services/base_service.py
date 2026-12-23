@@ -508,7 +508,9 @@ class BaseService:
 
         check_for_errors_standard(self, response_json)
 
-    async def _run_action_devicemgmt(self, device: Device, type: str, value: str):
+    async def _run_action_devicemgmt(
+        self, device: Device, type: str, value: str | bool
+    ):
         """Wraps the devicemgmt-service-beta.wyze.com/device-management/api/action/run_action endpoint
 
         :param device: The device for which to run the action

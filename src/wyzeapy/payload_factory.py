@@ -195,7 +195,7 @@ def olive_create_hms_patch_payload(hms_id: str) -> Dict[str, Any]:
     return {"hms_id": hms_id}
 
 
-def devicemgmt_create_capabilities_payload(type: str, value: str):
+def devicemgmt_create_capabilities_payload(type: str, value: str | bool):
     """
     Create a capabilities payload for device management API actions.
 
@@ -710,6 +710,20 @@ def devicemgmt_get_iot_props_list(model: str):
                     "name": "wifi",
                     "properties": ["on", "signal-strength", "wifi-ssid"],
                 },
+            ]
+        case "HL_BCP":  # Bulb Cam Pro (integrated light)
+            return [
+                {
+                    "iid": 1,
+                    "name": "iot-device",
+                    "properties": ["iot-state", "iot-power", "push-switch"],
+                },
+                {
+                    "iid": 2,
+                    "name": "camera",
+                    "properties": ["motion-detect-recording"],
+                },
+                {"iid": 4, "name": "floodlight", "properties": ["on"]},
             ]
         case _:
             raise NotImplementedError(

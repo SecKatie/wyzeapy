@@ -36,6 +36,7 @@ DEVICEMGMT_API_MODELS = [
     "AN_RSCW",
     "GW_GC1",
     "HL_PAN4",  # Wyze Cam Pan v4
+    "HL_BCP",  # Wyze Bulb Cam Pro
 ]  # Floodlight pro, battery cam pro, OG, and Pan v4 use a diffrent api (devicemgmt)
 
 
@@ -246,6 +247,9 @@ class CameraService(BaseService):
             await self._run_action_devicemgmt(
                 camera, "spotlight", "1"
             )  # Battery cam pro and Pan v4 have an integrated spotlight
+        elif camera.product_model == "HL_BCP":
+            # Bulb Cam Pro ignores the string "1" (replies SUCCESS, light does nothing); it needs a JSON boolean
+            await self._run_action_devicemgmt(camera, "floodlight", True)
         elif camera.product_model in DEVICEMGMT_API_MODELS:
             await self._run_action_devicemgmt(
                 camera, "floodlight", "1"
@@ -262,6 +266,8 @@ class CameraService(BaseService):
             await self._run_action_devicemgmt(
                 camera, "spotlight", "0"
             )  # Battery cam pro and Pan v4 have an integrated spotlight
+        elif camera.product_model == "HL_BCP":
+            await self._run_action_devicemgmt(camera, "floodlight", False)
         elif camera.product_model in DEVICEMGMT_API_MODELS:
             await self._run_action_devicemgmt(
                 camera, "floodlight", "0"

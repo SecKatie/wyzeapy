@@ -318,6 +318,37 @@ class TestWyzeAuthLib(unittest.IsolatedAsyncioTestCase):
         auth_failure_callback.assert_awaited_once_with()
 
     @patch("wyzeapy.wyze_auth_lib.ClientSession")
+    async def test_late_rejection_preserves_newer_token(self, mock_session):
+        token = Token("old_access", "old_refresh")
+        callback = AsyncMock()
+        auth = WyzeAuthLib(token=token, auth_failure_callback=callback)
+        post = self._mock_refresh_response(mock_session, {})
+
+        async def late_rejection():
+            # Another refresh completed after the old request was sent.
+            token.access_token = "new_access"
+            token.refresh_token = "new_refresh"
+            return {"code": "2002", "msg": "refresh token is error"}
+
+        post.return_value.json.side_effect = late_rejection
+        with self.assertRaises(RefreshTokenError):
+            await auth.refresh()
+
+        callback.assert_not_awaited()
+        self.assertFalse(token.rejected)
+        post = self._mock_refresh_response(
+            mock_session,
+            {
+                "code": "1",
+                "data": {"access_token": "next", "refresh_token": "next_refresh"},
+            },
+        )
+        token.expired = True
+        await auth.refresh_if_should()
+        self.assertEqual(post.call_args.kwargs["json"]["refresh_token"], "new_refresh")
+        self.assertEqual(token.access_token, "next")
+
+    @patch("wyzeapy.wyze_auth_lib.ClientSession")
     async def test_concurrent_rejection_notifies_once(self, mock_session):
         mock_token = Token("old_access", "old_refresh", refresh_time=time.time() - 100)
         mock_response = AsyncMock()

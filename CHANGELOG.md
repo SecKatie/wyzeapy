@@ -9,6 +9,21 @@ All notable changes to this project will be documented in this file.
 See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## 0.10.0 - 2026-12-23
+
+### Breaking Changes
+
+* `Wyzeapy.login()` now takes `email, key_id, api_key, password=None, token=None`. Move positional passwords after the API key or use keyword arguments (#442).
+
+### Features
+
+* `login()` returns the issued or refreshed `Token`. Pass a saved token without a password to resume a session. Omitting both credentials raises `ValueError` before authentication (#442).
+
+### Bug Fixes
+
+* A delayed rejection of an old refresh token no longer marks a newer token as rejected or calls the authentication failure callback (#407).
+
+- - -
 ## 0.9.3 - 2026-12-02
 
 ### Bug Fixes

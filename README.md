@@ -40,6 +40,26 @@ if __name__ == "__main__":
 Replace the placeholders with your credentials. Generate your API key and key ID
 in the [Wyze developer console](https://developer-api-console.wyze.com/#/apikey/view).
 
+## Upgrading to 0.10.0
+
+The positional order of `login()` changed. Replace
+`login(email, password, key_id, api_key)` with
+`login(email, key_id, api_key, password=password)`. Calls that use keyword
+arguments throughout continue to work. The order for `valid_login()` is unchanged.
+
+Both password login and token refresh return a `Token`. Store the returned
+credentials securely and use the latest token on the next startup.
+
+```python
+token = await client.login(email, key_id, api_key, password=password)
+
+# On a later startup, pass the saved token without the password.
+token = await client.login(email, key_id, api_key, token=token)
+```
+
+Use `register_for_token_callback()` to save subsequent token updates.
+If Wyze rejects the token, sign in again with the password and omit `token`.
+
 ## Thanks to:
 
 - [@shauntarves](https://github.com/shauntarves): for contributing the App ID and Signing Secret

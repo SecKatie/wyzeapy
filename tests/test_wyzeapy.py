@@ -33,56 +33,58 @@ async def test_create():
 
 
 @pytest.mark.asyncio
-async def test_login_success():
-    with patch(
-        "wyzeapy.wyze_auth_lib.WyzeAuthLib.create", new_callable=AsyncMock
-    ) as mock_create:
-        mock_auth_lib_instance = MagicMock(spec=WyzeAuthLib)
-        mock_auth_lib_instance.token = Token("access", "refresh", 123)
-        mock_auth_lib_instance.should_refresh = False
-        mock_create.return_value = mock_auth_lib_instance
-
-        wyze = await Wyzeapy.create()
-        await wyze.login("test@example.com", "password", "key_id", "api_key")
-        mock_create.assert_called_once()
-        mock_auth_lib_instance.get_token_with_username_password.assert_called_once()
-        assert isinstance(wyze._service, BaseService)
+async def test_login_success(mock_auth_lib):
+    wyze = await Wyzeapy.create()
+    mock_auth_lib.get_token_with_username_password.return_value = mock_auth_lib.token
+    token = await wyze.login("test@example.com", "key_id", "api_key", "password")
+    mock_auth_lib.get_token_with_username_password.assert_awaited_once_with(
+        "test@example.com", "password", "key_id", "api_key"
+    )
+    assert token is mock_auth_lib.token
+    assert isinstance(wyze._service, BaseService)
 
 
 @pytest.mark.asyncio
-async def test_login_with_token_success():
-    with patch(
-        "wyzeapy.wyze_auth_lib.WyzeAuthLib.create", new_callable=AsyncMock
-    ) as mock_create:
-        mock_auth_lib_instance = MagicMock(spec=WyzeAuthLib)
-        mock_auth_lib_instance.token = Token("access", "refresh", 123)
-        mock_auth_lib_instance.should_refresh = False
-        mock_create.return_value = mock_auth_lib_instance
+@pytest.mark.parametrize("password", [None, "ignored"])
+async def test_login_with_token_success(password):
+    wyze = await Wyzeapy.create()
+    token = Token("access", "refresh")
 
-        wyze = await Wyzeapy.create()
-        token = Token("access", "refresh", 123)
-        await wyze.login(
-            "test@example.com", "password", "key_id", "api_key", token=token
+    async def refresh(auth):
+        assert auth.token is token
+        auth.token.access_token = "updated"
+
+    with patch.object(WyzeAuthLib, "refresh", refresh):
+        result = await wyze.login(
+            "test@example.com", "key_id", "api_key", password=password, token=token
         )
-        mock_create.assert_called_once()
-        mock_auth_lib_instance.refresh.assert_called_once()
-        mock_auth_lib_instance.get_token_with_username_password.assert_not_called()
-        assert isinstance(wyze._service, BaseService)
+    assert result is token
+    assert result.access_token == "updated"
+    assert isinstance(wyze._service, BaseService)
 
 
 @pytest.mark.asyncio
-async def test_login_2fa_enabled():
-    with patch(
-        "wyzeapy.wyze_auth_lib.WyzeAuthLib.create", new_callable=AsyncMock
-    ) as mock_create:
-        mock_auth_lib_instance = MagicMock(spec=WyzeAuthLib)
-        mock_auth_lib_instance.token = Token("access", "refresh", 123)
-        mock_auth_lib_instance.should_refresh = False
-        mock_create.side_effect = TwoFactorAuthenticationEnabled("2FA required")
+@pytest.mark.parametrize("password", [None, ""])
+async def test_login_requires_credentials(password):
+    wyze = await Wyzeapy.create()
+    with patch.object(WyzeAuthLib, "create") as create:
+        with pytest.raises(ValueError, match="password or token"):
+            await wyze.login("test@example.com", "key_id", "api_key", password=password)
+        create.assert_not_awaited()
+    assert wyze._service is None
 
-        wyze = await Wyzeapy.create()
-        with pytest.raises(TwoFactorAuthenticationEnabled):
-            await wyze.login("test@example.com", "password", "key_id", "api_key")
+
+@pytest.mark.asyncio
+async def test_login_2fa_enabled(mock_auth_lib):
+    mock_auth_lib.get_token_with_username_password.side_effect = (
+        TwoFactorAuthenticationEnabled("2FA required")
+    )
+    wyze = await Wyzeapy.create()
+    with pytest.raises(TwoFactorAuthenticationEnabled):
+        await wyze.login("test@example.com", "key_id", "api_key", "password")
+    assert wyze._service is None
+    assert await wyze.login_with_2fa("123456") is mock_auth_lib.token
+    assert isinstance(wyze._service, BaseService)
 
 
 @pytest.mark.asyncio
@@ -182,7 +184,7 @@ async def test_login_passes_auth_failure_callback_to_auth_lib():
     wyze = await Wyzeapy.create()
     with patch("wyzeapy.WyzeAuthLib.create", new_callable=AsyncMock) as mock_create:
         mock_create.return_value = AsyncMock()
-        await wyze.login("email", "password", "key_id", "api_key")
+        await wyze.login("email", "key_id", "api_key", "password")
     assert (
         mock_create.call_args.kwargs["auth_failure_callback"]
         == wyze.execute_auth_failure_callbacks
@@ -192,7 +194,7 @@ async def test_login_passes_auth_failure_callback_to_auth_lib():
 @pytest.mark.asyncio
 async def test_unique_device_ids(mock_auth_lib):
     wyze = await Wyzeapy.create()
-    await wyze.login("test@example.com", "password", "key_id", "api_key")
+    await wyze.login("test@example.com", "key_id", "api_key", "password")
     wyze._service.get_object_list = AsyncMock(
         return_value=[MagicMock(mac="mac1"), MagicMock(mac="mac2")]
     )
@@ -203,7 +205,7 @@ async def test_unique_device_ids(mock_auth_lib):
 @pytest.mark.asyncio
 async def test_notifications_are_on(mock_auth_lib):
     wyze = await Wyzeapy.create()
-    await wyze.login("test@example.com", "password", "key_id", "api_key")
+    await wyze.login("test@example.com", "key_id", "api_key", "password")
     wyze._service.get_user_profile = AsyncMock(
         return_value={"data": {"notification": True}}
     )
@@ -213,7 +215,7 @@ async def test_notifications_are_on(mock_auth_lib):
 @pytest.mark.asyncio
 async def test_enable_notifications(mock_auth_lib):
     wyze = await Wyzeapy.create()
-    await wyze.login("test@example.com", "password", "key_id", "api_key")
+    await wyze.login("test@example.com", "key_id", "api_key", "password")
     wyze._service.set_push_info = AsyncMock()
     await wyze.enable_notifications()
     wyze._service.set_push_info.assert_called_once_with(True)
@@ -222,7 +224,7 @@ async def test_enable_notifications(mock_auth_lib):
 @pytest.mark.asyncio
 async def test_disable_notifications(mock_auth_lib):
     wyze = await Wyzeapy.create()
-    await wyze.login("test@example.com", "password", "key_id", "api_key")
+    await wyze.login("test@example.com", "key_id", "api_key", "password")
     wyze._service.set_push_info = AsyncMock()
     await wyze.disable_notifications()
     wyze._service.set_push_info.assert_called_once_with(False)
@@ -232,6 +234,9 @@ async def test_disable_notifications(mock_auth_lib):
 async def test_valid_login_success(mock_auth_lib):
     mock_auth_lib.should_refresh = False
     is_valid = await Wyzeapy.valid_login(
+        "test@example.com", "password", "key_id", "api_key"
+    )
+    mock_auth_lib.get_token_with_username_password.assert_awaited_once_with(
         "test@example.com", "password", "key_id", "api_key"
     )
     assert is_valid is True
@@ -249,7 +254,7 @@ async def test_valid_login_failure(mock_auth_lib):
 @pytest.mark.asyncio
 async def test_bulb_service(mock_auth_lib):
     wyze = await Wyzeapy.create()
-    await wyze.login("test@example.com", "password", "key_id", "api_key")
+    await wyze.login("test@example.com", "key_id", "api_key", "password")
     service = await wyze.bulb_service
     assert service is not None
     assert wyze._bulb_service is service  # Check lazy initialization
@@ -258,7 +263,7 @@ async def test_bulb_service(mock_auth_lib):
 @pytest.mark.asyncio
 async def test_switch_service(mock_auth_lib):
     wyze = await Wyzeapy.create()
-    await wyze.login("test@example.com", "password", "key_id", "api_key")
+    await wyze.login("test@example.com", "key_id", "api_key", "password")
     service = await wyze.switch_service
     assert service is not None
     assert wyze._switch_service is service
@@ -267,7 +272,7 @@ async def test_switch_service(mock_auth_lib):
 @pytest.mark.asyncio
 async def test_camera_service(mock_auth_lib):
     wyze = await Wyzeapy.create()
-    await wyze.login("test@example.com", "password", "key_id", "api_key")
+    await wyze.login("test@example.com", "key_id", "api_key", "password")
     service = await wyze.camera_service
     assert service is not None
     assert wyze._camera_service is service
@@ -276,7 +281,7 @@ async def test_camera_service(mock_auth_lib):
 @pytest.mark.asyncio
 async def test_thermostat_service(mock_auth_lib):
     wyze = await Wyzeapy.create()
-    await wyze.login("test@example.com", "password", "key_id", "api_key")
+    await wyze.login("test@example.com", "key_id", "api_key", "password")
     service = await wyze.thermostat_service
     assert service is not None
     assert wyze._thermostat_service is service
@@ -285,7 +290,7 @@ async def test_thermostat_service(mock_auth_lib):
 @pytest.mark.asyncio
 async def test_air_purifier_service(mock_auth_lib):
     wyze = await Wyzeapy.create()
-    await wyze.login("test@example.com", "password", "key_id", "api_key")
+    await wyze.login("test@example.com", "key_id", "api_key", "password")
     service = await wyze.air_purifier_service
     assert service is not None
     assert wyze._air_purifier_service is service
@@ -294,7 +299,7 @@ async def test_air_purifier_service(mock_auth_lib):
 @pytest.mark.asyncio
 async def test_hms_service(mock_auth_lib):
     wyze = await Wyzeapy.create()
-    await wyze.login("test@example.com", "password", "key_id", "api_key")
+    await wyze.login("test@example.com", "key_id", "api_key", "password")
     service = await wyze.hms_service
     assert service is not None
     assert wyze._hms_service is service
@@ -303,7 +308,7 @@ async def test_hms_service(mock_auth_lib):
 @pytest.mark.asyncio
 async def test_lock_service(mock_auth_lib):
     wyze = await Wyzeapy.create()
-    await wyze.login("test@example.com", "password", "key_id", "api_key")
+    await wyze.login("test@example.com", "key_id", "api_key", "password")
     service = await wyze.lock_service
     assert service is not None
     assert wyze._lock_service is service
@@ -312,7 +317,7 @@ async def test_lock_service(mock_auth_lib):
 @pytest.mark.asyncio
 async def test_sensor_service(mock_auth_lib):
     wyze = await Wyzeapy.create()
-    await wyze.login("test@example.com", "password", "key_id", "api_key")
+    await wyze.login("test@example.com", "key_id", "api_key", "password")
     service = await wyze.sensor_service
     assert service is not None
     assert wyze._sensor_service is service
@@ -321,7 +326,7 @@ async def test_sensor_service(mock_auth_lib):
 @pytest.mark.asyncio
 async def test_wall_switch_service(mock_auth_lib):
     wyze = await Wyzeapy.create()
-    await wyze.login("test@example.com", "password", "key_id", "api_key")
+    await wyze.login("test@example.com", "key_id", "api_key", "password")
     service = await wyze.wall_switch_service
     assert service is not None
     assert wyze._wall_switch_service is service
@@ -330,7 +335,7 @@ async def test_wall_switch_service(mock_auth_lib):
 @pytest.mark.asyncio
 async def test_switch_usage_service(mock_auth_lib):
     wyze = await Wyzeapy.create()
-    await wyze.login("test@example.com", "password", "key_id", "api_key")
+    await wyze.login("test@example.com", "key_id", "api_key", "password")
     service = await wyze.switch_usage_service
     assert service is not None
     assert wyze._switch_usage_service is service

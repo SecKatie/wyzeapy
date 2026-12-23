@@ -533,6 +533,14 @@ class WyzeAuthLib:
 
         response_code = str(response_json.get("code"))
         if response_code in _REFRESH_REJECTED_CODES:
+            # A concurrent refresh can rotate credentials on the same Token.
+            # Only reject the credentials this request actually sent.
+            if (
+                self.token is not token
+                or token.refresh_token != payload["refresh_token"]
+            ):
+                raise RefreshTokenError(response_code, response_json.get("msg"))
+
             # A concurrent refresh may have recorded the rejection while this
             # request was in flight; report it only once.
             already_rejected = token.rejected

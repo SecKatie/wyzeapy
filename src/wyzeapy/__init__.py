@@ -7,7 +7,10 @@ import logging
 from inspect import iscoroutinefunction
 from typing import List, Optional, Set, Callable
 
-from .exceptions import AccessTokenError, TwoFactorAuthenticationEnabled
+from .exceptions import (
+    AccessTokenError,
+    TwoFactorAuthenticationEnabled as TwoFactorAuthenticationEnabled,
+)
 from .services.air_purifier_service import AirPurifierService
 from .services.base_service import BaseService
 from .services.bulb_service import BulbService
@@ -85,53 +88,56 @@ class Wyzeapy:
         return self
 
     async def login(
-        self, email, password, key_id, api_key, token: Optional[Token] = None
-    ):
+        self,
+        email: str,
+        key_id: str,
+        api_key: str,
+        password: str | None = None,
+        token: Token | None = None,
+    ) -> Token:
+        """Authenticate and return the newly issued or refreshed token.
+
+        A supplied token takes precedence over the password. If Wyze rejects
+        it, call login again with credentials and omit the token.
+
+        Args:
+            email: Wyze account email address.
+            key_id: Third-party API key ID.
+            api_key: Third-party API key.
+            password: Account password, required without a token.
+            token: Existing token to refresh on startup.
+
+        Raises:
+            ValueError: Neither a password nor a token was supplied.
+            TwoFactorAuthenticationEnabled: Complete login with login_with_2fa().
+            RefreshTokenError: Wyze rejected the refresh token.
+            RateLimitError: Wyze is rate limiting this address.
         """
-        Authenticates with the Wyze API and retrieves the user's access token.
-
-        This method handles the authentication process, including token management
-        and service initialization. If two-factor authentication is enabled on the account,
-        it will raise an exception requiring the use of `login_with_2fa()` instead.
-
-        **Args:**
-        * `email` (str): User's email address for Wyze account
-        * `password` (str): User's password for Wyze account
-        * `key_id` (str): Key ID for third-party API access
-        * `api_key` (str): API Key for third-party API access
-        * `token` (Optional[Token], optional): Existing token from a previous session. Defaults to None.
-
-        **Raises:**
-        * `TwoFactorAuthenticationEnabled`: When the account has 2FA enabled and requires verification
-        * `RefreshTokenError`: When a supplied token's refresh token was rejected; log in with credentials
-        * `RateLimitError`: When Wyze is rate limiting this address; try again later
-        """
+        if token is None and not password:
+            raise ValueError("Provide a password or token to log in")
 
         self._email = email
         self._password = password
         self._key_id = key_id
         self._api_key = api_key
-
-        try:
-            self._auth_lib = await WyzeAuthLib.create(
-                email,
-                password,
-                key_id,
-                api_key,
-                token,
-                self.execute_token_callbacks,
-                auth_failure_callback=self.execute_auth_failure_callbacks,
+        self._auth_lib = await WyzeAuthLib.create(
+            email,
+            password,
+            key_id,
+            api_key,
+            token,
+            self.execute_token_callbacks,
+            auth_failure_callback=self.execute_auth_failure_callbacks,
+        )
+        if token is not None:
+            await self._auth_lib.refresh()
+        else:
+            token = await self._auth_lib.get_token_with_username_password(
+                email, password, key_id, api_key
             )
-            if token:
-                # User token supplied, refresh on startup
-                await self._auth_lib.refresh()
-            else:
-                await self._auth_lib.get_token_with_username_password(
-                    email, password, key_id, api_key
-                )
-            self._service = BaseService(self._auth_lib)
-        except TwoFactorAuthenticationEnabled as error:
-            raise error
+
+        self._service = BaseService(self._auth_lib)
+        return token
 
     async def login_with_2fa(self, verification_code) -> Token:
         """
@@ -345,7 +351,7 @@ class Wyzeapy:
         """
 
         self = cls()
-        await self.login(email, password, key_id, api_key)
+        await self.login(email, key_id, api_key, password=password)
 
         return not self._auth_lib.should_refresh
 

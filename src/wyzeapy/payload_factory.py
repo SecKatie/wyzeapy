@@ -195,7 +195,7 @@ def olive_create_hms_patch_payload(hms_id: str) -> Dict[str, Any]:
     return {"hms_id": hms_id}
 
 
-def devicemgmt_create_capabilities_payload(type: str, value: str):
+def devicemgmt_create_capabilities_payload(type: str, value: str | bool):
     """
     Create a capabilities payload for device management API actions.
 

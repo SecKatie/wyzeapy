@@ -206,7 +206,7 @@ async def test_unique_device_ids(mock_auth_lib):
 @pytest.mark.parametrize("enabled", [True, False])
 async def test_notifications_are_on(mock_auth_lib: MagicMock, enabled: bool):
     wyze = await Wyzeapy.create()
-    await wyze.login("test@example.com", "key_id", "api_key", "")
+    await wyze.login("test@example.com", "key_id", "api_key", "password")
     wyze._service.get_account_notification_status = AsyncMock(return_value=enabled)
 
     assert await wyze.notifications_are_on is enabled
